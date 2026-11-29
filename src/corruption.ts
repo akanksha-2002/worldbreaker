@@ -1,19 +1,19 @@
 // Spreading violet corruption: a grid of reusable ground patches with four states.
 import { engine, Entity, Transform } from '@dcl/sdk/ecs'
 import { Vector3, Color4 } from '@dcl/sdk/math'
-import { M, applyMat, spawn, setVisible, v, groundHeight, rand } from './util'
-import { G, CFG, addEnergy } from './state'
+import { M, applyMat, spawn, setVisible, v, groundHeight, rand, ARENA } from './util'
+import { G, CFG, addEnergy, SPAWN } from './state'
 import { popup, flyInto } from './effects'
 import { inRiver } from './world'
 
 type CellState = 'healthy' | 'warning' | 'corrupted' | 'restored'
 type Cell = { e: Entity; x: number; z: number; y: number; state: CellState; t: number; ix: number; iz: number }
 
-const NX = 13
-const NZ = 13
-const SIZE = 4
-const ORIGIN_X = 6
-const ORIGIN_Z = 6
+const SIZE = 5
+const ORIGIN_X = ARENA.minX
+const ORIGIN_Z = ARENA.minZ
+const NX = Math.floor((ARENA.maxX - ARENA.minX) / SIZE)
+const NZ = Math.floor((ARENA.maxZ - ARENA.minZ) / SIZE)
 const grid: (Cell | null)[][] = []
 const cells: Cell[] = []
 let spreadTimer = 0
@@ -40,7 +40,7 @@ export function buildCorruption() {
         (k) => Math.abs(k - h) < 0.01
       )
       const wet = inRiver(x, z) || inRiver(x, z - 1.4) || inRiver(x, z + 1.4)
-      const nearSpawn = Math.abs(x - 32) < 5 && z < 12
+      const nearSpawn = Math.abs(x - SPAWN.x) < 6 && z < SPAWN.z + 6
       if (!flat || wet || nearSpawn) {
         grid[ix].push(null)
         continue

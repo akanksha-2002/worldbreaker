@@ -1,7 +1,7 @@
 // VORAX, THE WORLD DEVOURER — rig, animation, five attacks, armour, two phases, Extinction Pulse.
 import { engine, Entity, Transform } from '@dcl/sdk/ecs'
 import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
-import { M, MatDef, applyMat, spawn, setVisible, v, rand, pick, hdist, smooth, angleDiff, yawTo, forwardFromYaw, clamp, groundHeight } from './util'
+import { M, MatDef, applyMat, spawn, setVisible, v, rand, pick, hdist, smooth, angleDiff, yawTo, forwardFromYaw, clamp, groundHeight, P, K } from './util'
 import { G, CFG, banner, pip, isAirborne } from './state'
 import { burst, flash, flyInto, popup, shockRing, spikeRing, crater, disc } from './effects'
 import { sfx, music } from './audio'
@@ -34,14 +34,14 @@ export const ATTACK_NAMES: Record<Attack, string> = {
   breath: 'CORRUPTION BREATH'
 }
 
-const WAYPOINTS = [v(32, 0, 42), v(22, 0, 36), v(42, 0, 36), v(32, 0, 31), v(23, 0, 27), v(41, 0, 27)]
-const INTRO_POS = v(32, 0, 47)
-const PILLAR_POS = v(37, 0, 51.5)
+const WAYPOINTS = [P(32, 42), P(22, 36), P(42, 36), P(32, 31), P(23, 27), P(41, 27)]
+const INTRO_POS = P(32, 47)
+const PILLAR_POS = P(37, 51.5)
 /** Vorax's size. Phase II grows him further. Gameplay radii below all scale with it. */
-const BASE_SCALE = 1.5
-const PHASE2_SCALE = 1.8
+const BASE_SCALE = 1.2
+const PHASE2_SCALE = 1.5
 const PIVOT = v(0, 4.2, -2.2)
-const LANE = { minX: 13, maxX: 51, minZ: 24, maxZ: 50 }
+const LANE = { minX: 13 * K, maxX: 51 * K, minZ: 24 * K, maxZ: 50 * K }
 
 // ---------------------------------------------------------------- rig
 
@@ -429,14 +429,14 @@ function chooseAttack(): Attack {
   const pd = pt ? hdist(pt.position, B.pos) : 20
   if (G.phase === 1) {
     if (B.firstAttack) return 'slam'
-    if (pd < 10) return 'slam'
+    if (pd < 9) return 'slam'
     return B.last === 'slam' ? 'charge' : Math.random() < 0.55 ? 'slam' : 'charge'
   }
   if (B.attacksDone === 0) return 'cannon'
   if (B.attacksDone === 1) return 'breath'
   if (B.sinceCannon >= 2) return 'cannon'
   let options: Attack[] = (['cannon', 'breath', 'slam', 'charge'] as Attack[]).filter((a) => a !== B.last)
-  if (pd < 10) options = options.filter((a) => a !== 'charge')
+  if (pd < 9) options = options.filter((a) => a !== 'charge')
   return pick(options)
 }
 
@@ -482,7 +482,7 @@ function beginAttack(a: Attack) {
     }
     case 'charge': {
       const dir = Vector3.normalize(v(pp.x - B.pos.x, 0, pp.z - B.pos.z))
-      const dist = hdist(pp, B.pos) + 10
+      const dist = hdist(pp, B.pos) + 8
       let end = v(B.pos.x + dir.x * dist, 0, B.pos.z + dir.z * dist)
       end = v(clamp(end.x, LANE.minX, LANE.maxX), 0, clamp(end.z, LANE.minZ, LANE.maxZ))
       B.charge = { from: v(B.pos.x, 0, B.pos.z), to: end, hit: false }
@@ -729,7 +729,7 @@ function pickWaypoint(): Vector3 {
   const pp = pt ? pt.position : v(16, 0, 10)
   const candidates = WAYPOINTS.map((w, i) => ({ w, i })).filter((c) => c.i !== B.wpIndex && hdist(c.w, B.pos) > 6 && hdist(c.w, pp) > 10)
   if (!candidates.length) return WAYPOINTS[0]
-  candidates.sort((a, b) => Math.abs(hdist(a.w, pp) - 18) - Math.abs(hdist(b.w, pp) - 18))
+  candidates.sort((a, b) => Math.abs(hdist(a.w, pp) - 16) - Math.abs(hdist(b.w, pp) - 16))
   const c = candidates[Math.floor(Math.random() * Math.min(2, candidates.length))]
   B.wpIndex = c.i
   return c.w
@@ -793,7 +793,7 @@ function updateTransition(dt: number) {
       flyInto(v(B.pos.x + Math.cos(a) * r, 0.5, B.pos.z + Math.sin(a) * r), core, i % 2 ? M.rock : M.crystalPink, rand(1.1, 1.8), rand(0.6, 1.1))
     }
     absorbAll(core)
-    crushAround(B.pos, 10)
+    crushAround(B.pos, 12)
   }
   if (B.stage >= 2) B.hornScale = Math.min(1.45, B.hornScale + dt * 0.3)
   if (B.stage === 2 && B.t > 2.4) {
@@ -982,7 +982,7 @@ function updateDying(dt: number) {
     G.flashWhite = 0.9
     flash(c, 22, M.white, 1.1)
     for (const m of [M.crystalCyan, M.crystalPink, M.crystalGold, M.petalPink, M.bloom, M.vHorn]) burst(c, 8, m, 13, 0.5, 12, 2.2)
-    shockRing(v(B.pos.x, 0.1, B.pos.z), 2, 48, 2.4, M.bloomRing, 0.8, 1.2)
+    shockRing(v(B.pos.x, 0.1, B.pos.z), 2, 70, 2.6, M.bloomRing, 0.8, 1.2)
     B.y = -40
     Transform.getMutable(R.root).position = v(B.pos.x, -40, B.pos.z)
     B.state = 'gone'
@@ -997,7 +997,7 @@ export function bossBeginIntro(skip: boolean) {
   B.state = 'intro'
   B.t = skip ? 1.6 : 0
   B.y = skip ? 0 : -20
-  B.yaw = yawTo(INTRO_POS, v(16, 0, 6))
+  B.yaw = yawTo(INTRO_POS, P(32, 8))
 }
 
 export function resetBoss() {

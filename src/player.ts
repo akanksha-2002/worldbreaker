@@ -19,7 +19,7 @@ import { M, MatDef, applyMat, spawn, setVisible, v, smooth, groundHeight } from 
 import { G, CFG, Form, pip } from './state'
 import { burst, disc, flash, popup, shockRing, crater } from './effects'
 import { sfx } from './audio'
-import { smashAt } from './destructibles'
+import { smashAt, spawnPickup } from './destructibles'
 import { nearestFragment, takeFragment, throwCarried, fireDischarge, spawnFragment } from './combat'
 import { purify } from './corruption'
 import { bossSmash } from './boss'
@@ -178,6 +178,7 @@ function primary() {
       burst(v(front.x, g + 0.3, front.z), 8, M.rock, 5, 0.35, 6)
       burst(v(front.x, g + 0.2, front.z), 4, M.dust, 3, 0.5, 2, 0.8)
       crater(v(front.x, g, front.z), 0.9, 2.5)
+      if (Math.random() < 0.15) spawnPickup('shard', v(front.x + 0.8, 0, front.z))
       sfx('smash', 0.9, 0.9)
       markFormUsed('titan')
       if (G.stats.smashes++ === 0) pip('You tore a chunk out of the ground! Press E to grab it, then E again to throw it at Vorax!', 2, 4)

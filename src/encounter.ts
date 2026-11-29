@@ -72,7 +72,7 @@ export function startFight(isRetry: boolean) {
   music('phase1')
   sfx('start')
   banner('VORAX, THE WORLD DEVOURER', 'Break his armour · Reflect his attacks · Restore Auralis', 3.2)
-  pip("That's Vorax! Click to smash the ground (or a rock), press E to grab the chunk, then E again to throw it at his armour!", 3, 6)
+  pip("That's Vorax! Click to smash a chunk out of the ground, press E to grab it, then E again to throw it at his armour!", 3, 6)
 }
 
 function onVictory() {

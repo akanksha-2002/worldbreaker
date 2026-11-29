@@ -1,7 +1,7 @@
 // Breakable environment (rocks, crystals, pillars, shortcut walls, energy containers) and pickups.
 import { engine, Entity, Transform, MeshCollider, MeshRenderer } from '@dcl/sdk/ecs'
 import { Vector3 } from '@dcl/sdk/math'
-import { M, MatDef, spawn, setVisible, v, rand, hdist, groundHeight } from './util'
+import { M, MatDef, spawn, setVisible, v, rand, hdist, groundHeight, K } from './util'
 import { G, addEnergy, CFG, pip } from './state'
 import { burst, flash, popup } from './effects'
 import { sfx } from './audio'
@@ -30,7 +30,10 @@ type Destructible = {
 
 const items: Destructible[] = []
 
-function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 'energy' | 'heart'; y?: number } = {}) {
+function make(kind: DKind, lx: number, lz: number, opts: { yaw?: number; reward?: 'energy' | 'heart'; y?: number } = {}) {
+  // layout coordinates are in the 64 m design space
+  const x = lx * K
+  const z = lz * K
   const y = opts.y ?? groundHeight(x, z)
   const root = spawn({ pos: v(x, y, z), euler: [0, opts.yaw ?? rand(0, 360), 0] })
   const colliders: Entity[] = []
@@ -109,34 +112,8 @@ function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 
 }
 
 export function buildDestructibles() {
-  // Only a handful of props: Titan can also rip ammunition straight out of the ground.
-  for (const [x, z] of [
-    [15, 27],
-    [49, 27.5],
-    [22, 38],
-    [43, 39],
-    [10, 52],
-    [53, 55]
-  ])
-    make('crystal', x, z)
-  for (const [x, z] of [
-    [24, 26],
-    [40, 28],
-    [31, 45],
-    [17, 42]
-  ])
-    make('rock', x, z)
-  for (const [x, z] of [
-    [37, 51.5],
-    [13, 38],
-    [49, 36]
-  ])
-    make('pillar', x, z)
-  make('wall', 12, 46, { yaw: 0 })
-  make('wall', 52, 45, { yaw: 90 })
-  make('container', 56.5, 45, { reward: 'heart', yaw: 0 })
-  make('container', 9, 15, { reward: 'energy', yaw: 0 })
-  make('container', 9, 51, { reward: 'heart', yaw: 0 })
+  // The arena floor is empty for the redesign: Titan tears ammunition out of the ground.
+  // Add breakable props back here, e.g.  make('crystal', 15, 27)  (64 m design coordinates).
 }
 
 function breakIt(d: Destructible, byBoss = false) {

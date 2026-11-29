@@ -58,7 +58,7 @@ The game is complete with built-in shapes, but every visual can be replaced with
 
 Hit boxes, colliders and Vorax's weak points (core and armour plates) stay as they are, so a model can't break the fight.
 
-**Budget for this 4×4-parcel scene:** about 160,000 triangles in total. Aim for Vorax ≤ 25k triangles and props ≤ 3k, with 1024 px textures. Raw Meshy exports are usually far heavier, so decimate them in Blender first.
+**Budget for this 6×6-parcel scene:** about 360,000 triangles in total. Aim for Vorax ≤ 30k triangles and props ≤ 3k, with 1024 px textures. To change the world size, edit `WORLD` in `src/util.ts` and the parcel grid in `scene.json`; the whole layout scales from it. Raw Meshy exports are usually far heavier, so decimate them in Blender first.
 
 ## Running it locally
 
@@ -94,7 +94,7 @@ src/
   combat.ts         fragments, throwing with aim assist, boss projectiles, Volt reflection
   corruption.ts     spreading corruption grid and Volt purification
   destructibles.ts  breakable rocks, crystals, pillars, shortcut walls, containers, pickups
-  world.ts          the 64 x 64 m open valley: river, bridge, edge scenery, ruins, temple
+  world.ts          the 96 x 96 m open arena (floor left empty for the redesign)
   effects.ts        debris, shockwaves, flashes, floating text
   audio.ts          sound effects and dynamic music
   ui.tsx            HUD and result screens

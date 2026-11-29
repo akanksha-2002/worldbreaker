@@ -1,5 +1,6 @@
 // Global encounter state shared by every module (local to each visitor).
 import { Vector3 } from '@dcl/sdk/math'
+import { K } from './util'
 
 export type Form = 'titan' | 'volt'
 export type Mode = 'title' | 'fight' | 'victory' | 'defeat'
@@ -30,8 +31,8 @@ export const CFG = {
   dischargeCost: 30
 }
 
-export const SPAWN = Vector3.create(32, 0.2, 8)
-export const SPAWN_LOOK = Vector3.create(32, 5, 40)
+export const SPAWN = Vector3.create(32 * K, 0.2, 8 * K)
+export const SPAWN_LOOK = Vector3.create(32 * K, 5, 40 * K)
 
 export type Carry = { kind: FragKind; enhanced: boolean } | null
 

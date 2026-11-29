@@ -2,7 +2,7 @@
 // river with a bridge and stepping stones, vegetation, winding paths and ancient ruins.
 import { engine, Entity, Transform, ParticleSystem, TextShape, Billboard, BillboardMode } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion } from '@dcl/sdk/math'
-import { M, MatDef, applyMat, spawn, v, rand, pick, heightBlocks } from './util'
+import { M, MatDef, applyMat, spawn, v, rand, pick, heightBlocks, WORLD, K, P } from './util'
 import { model } from './assets'
 
 type Flower = { petals: Entity; open: number; target: number; base: number }
@@ -15,10 +15,12 @@ let worldTime = 0
 
 /** Centre line of the river (z as a function of x). */
 export function riverZ(x: number) {
-  return 18 + Math.sin(x / 7) * 2.2
+  return 18 * K + Math.sin(x / (7 * K)) * 2.2 * K
 }
+/** The river is currently removed (blank floor for the redesign). Set to true to bring it back. */
+export const RIVER = false
 export function inRiver(x: number, z: number) {
-  return Math.abs(z - riverZ(x)) < 2.6
+  return RIVER && Math.abs(z - riverZ(x)) < 3.2
 }
 
 // ---------------------------------------------------------------- pieces
@@ -123,138 +125,60 @@ function island(x: number, y: number, z: number, s: number) {
 // ---------------------------------------------------------------- build
 
 export function buildWorld() {
-  // 64 x 64 m valley: an open battlefield in the middle, scenery pushed to the edges
-  spawn({ shape: 'box', pos: v(32, -0.5, 32), scale: v(64, 1, 64), m: M.grass, collider: true })
-  spawn({ shape: 'box', pos: v(13, 0.004, 33), scale: v(15, 0.01, 30), m: M.grove, euler: [0, 6, 0] })
-  spawn({ shape: 'box', pos: v(32, 0.005, 52), scale: v(48, 0.01, 14), m: M.ruinGround })
-  spawn({ shape: 'cyl', pos: v(32, 0.006, 36), scale: v(30, 0.01, 26), m: M.grassDark })
+  // An open valley: wide battlefield in the middle, scenery pushed to the edges.
+  // Positions use the 64 m design space through P()/K, so changing WORLD rescales the layout.
+  const W = WORLD
+  const c = W / 2
+  spawn({ shape: 'box', pos: v(c, -0.5, c), scale: v(W, 1, W), m: M.grass, collider: true })
+  spawn({ shape: 'cyl', pos: P(32, 36, 0.006), scale: v(30 * K, 0.01, 26 * K), m: M.grassDark })
 
-  // ---------------- perimeter cliffs (all meshes stay inside the 64 x 64 m scene)
+  // ---------------- perimeter cliffs (all meshes stay inside the scene)
   const cliffs: [number, number][] = []
-  for (let x = 2.4; x <= 61.6; x += 4.6) {
+  for (let x = 2.4; x <= W - 2.4; x += 4.6) {
     cliffs.push([x, 2.4])
-    cliffs.push([x, 61.6])
+    cliffs.push([x, W - 2.4])
   }
-  for (let z = 7; z <= 57; z += 4.6) {
+  for (let z = 7; z <= W - 7; z += 4.6) {
     cliffs.push([2.4, z])
-    cliffs.push([61.6, z])
+    cliffs.push([W - 2.4, z])
   }
   for (const [x, z] of cliffs) {
-    const h = rand(6, 11)
+    const h = rand(7, 13)
     spawn({ shape: 'box', pos: v(x, h / 2, z), scale: v(4.8, h, 4.8), euler: [0, rand(-12, 12), 0], m: Math.random() < 0.5 ? M.cliff : M.cliffDark, collider: true })
     spawn({ shape: 'box', pos: v(x, h + 0.1, z), scale: v(4.6, 0.3, 4.6), euler: [0, rand(-12, 12), 0], m: M.cliffTop })
-    if (Math.random() < 0.3) spawn({ shape: 'sphere', pos: v(x, h + 0.7, z), scale: v(3, 1.6, 3), m: M.leafGreen })
+    if (Math.random() < 0.25) spawn({ shape: 'sphere', pos: v(x, h + 0.7, z), scale: v(3, 1.6, 3), m: M.leafGreen })
   }
+  const mr = 5.8 * K
   for (const [x, z] of [
-    [6, 6],
-    [58, 6],
-    [6, 58],
-    [58, 58]
+    [mr, mr],
+    [W - mr, mr],
+    [mr, W - mr],
+    [W - mr, W - mr]
   ]) {
-    spawn({ shape: 'cone', pos: v(x, 14, z), scale: v(11.5, 28, 11.5), rBot: 0.5, rTop: 0, m: M.cliffDark })
-    spawn({ shape: 'cone', pos: v(x, 25.2, z), scale: v(3.6, 5.6, 3.6), rBot: 0.5, rTop: 0, m: M.ivory })
+    spawn({ shape: 'cone', pos: v(x, 14 * K, z), scale: v(mr * 2, 28 * K, mr * 2), rBot: 0.5, rTop: 0, m: M.cliffDark })
+    spawn({ shape: 'cone', pos: v(x, 25.2 * K, z), scale: v(3.6 * K, 5.6 * K, 3.6 * K), rBot: 0.5, rTop: 0, m: M.ivory })
   }
-
-  // ---------------- the shallow river across the south (walkable everywhere)
-  for (let x = 5; x < 59; x += 3) {
-    const z = riverZ(x + 1.5)
-    const slope = (Math.atan2(riverZ(x + 3) - riverZ(x), 3) * 180) / Math.PI
-    spawn({ shape: 'box', pos: v(x + 1.5, 0.008, z), scale: v(3.3, 0.01, 6.2), euler: [0, -slope, 0], m: M.path })
-    const w = spawn({ shape: 'box', pos: v(x + 1.5, 0.03, z), scale: v(3.3, 0.02, 4.8), euler: [0, -slope, 0], m: M.water })
-    waterParts.push(w)
-  }
-  for (let i = 0; i < 7; i++) {
-    const x = 8 + i * 8
-    ripples.push(spawn({ shape: 'cyl', pos: v(x, 0.05, riverZ(x)), scale: v(1.2, 0.02, 1.2), m: M.foam }))
-  }
-  // low stone bridge on the main path
-  heightBlocks.push({ minX: 30.4, maxX: 33.6, minZ: riverZ(32) - 4, maxZ: riverZ(32) + 4, top: 0.25 })
-  const bridge = spawn({ pos: v(32, 0, riverZ(32)) })
-  if (!model('bridge', bridge)) {
-    spawn({ shape: 'box', parent: bridge, pos: v(0, 0.12, 0), scale: v(3.2, 0.25, 8), m: M.ruin, collider: true })
-    for (const dx of [-1.65, 1.65]) {
-      spawn({ shape: 'box', parent: bridge, pos: v(dx, 0.55, 0), scale: v(0.25, 0.6, 8), m: M.ruinDark, collider: true })
-      for (const dz of [-3.8, 0, 3.8]) spawn({ shape: 'box', parent: bridge, pos: v(dx, 0.95, dz), scale: v(0.45, 0.4, 0.45), m: M.gold })
-    }
-  }
-
-  // ---------------- paths
-  pathPiece(32, 5, 32, riverZ(32) - 4, 3)
-  pathPiece(32, riverZ(32) + 4, 33, 34, 3)
-  pathPiece(33, 34, 32, 54, 3)
-
-  // ---------------- edge scenery only — the middle stays open for the fight
-  crystalFormation(9, 28, 1.3)
-  crystalFormation(55.5, 27, 1.2)
-  crystalFormation(55, 54, 1.1)
-  crystalFormation(9, 9, 1)
-  tree(54, 10, 1.2, M.leafPink)
-  tree(10, 23, 1.1, M.leafTeal)
-  tree(56, 36, 1.1, M.leafTeal)
-  tree(12, 56, 1.2, M.leafPink)
-  mushroom(50, 9, 1.3)
-  mushroom(15, 11, 1)
+  // a few mid-edge peaks so the horizon isn't flat
   for (const [x, z] of [
-    [18, 9],
-    [46, 8],
-    [8, 36],
-    [57, 44],
-    [21, 56],
-    [43, 57]
-  ])
-    giantFlower(x, z, rand(1.1, 1.4))
-  const fireflies = spawn({ pos: v(32, 2.5, 34) })
-  ParticleSystem.create(fireflies, {
-    rate: 10,
-    lifetime: 4,
-    maxParticles: 50,
-    initialSize: { start: 0.15, end: 0.25 },
-    initialVelocitySpeed: { start: 0.2, end: 0.6 },
-    gravity: -0.02,
-    initialColor: { start: Color4.create(0.4, 1, 0.9, 1), end: Color4.create(1, 0.6, 1, 1) },
-    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(1, 1, 1, 0) },
-    shape: ParticleSystem.Shape.Box({ size: v(46, 4, 40) })
-  })
-
-  // ---------------- north: the Genesis temple and ruins
-  heightBlocks.push({ minX: 22, maxX: 42, minZ: 56, maxZ: 60, top: 0.8 })
-  const temple = spawn({ pos: v(32, 0, 58) })
-  spawn({ shape: 'box', parent: temple, pos: v(0, 0.4, 0), scale: v(20, 0.8, 4), m: M.ruin, collider: true })
-  spawn({ shape: 'box', parent: temple, pos: v(0, 0.2, -2.6), scale: v(12, 0.4, 1.2), m: M.ruinDark, collider: true })
-  if (!model('temple', temple)) {
-    for (const [dx, h] of [
-      [-8.5, 9],
-      [-4.5, 9],
-      [4.5, 5],
-      [8.5, 9]
-    ])
-      column(32 + dx, 59.2, h, 0.8)
-    spawn({ shape: 'box', pos: v(26, 10.5, 59.2), scale: v(5.6, 0.9, 2), m: M.ruinDark, euler: [0, 0, -4], collider: true })
-    spawn({ shape: 'box', pos: v(32, 2.6, 58.4), scale: v(3, 3.6, 1.6), m: M.ruinDark })
-    const gem = spawn({ shape: 'box', pos: v(32, 5.2, 58.4), scale: v(1.1, 1.8, 1.1), euler: [45, 0, 45], m: M.crystalGold })
-    glowCrystals.push({ e: gem, m: M.crystalGold })
+    [c, 4.5],
+    [4.5, c],
+    [W - 4.5, c * 1.1],
+    [c * 0.8, W - 4.5]
+  ]) {
+    spawn({ shape: 'cone', pos: v(x, 9 * K, z), scale: v(8, 18 * K, 8), rBot: 0.5, rTop: 0, m: M.cliff })
   }
-  arch(16, 50, 20, true)
-  arch(48, 50, -20)
-  // ruin walls at the edges, each with a breakable shortcut (see destructibles.ts)
-  wallSegment(8, 46, 4, 1) // west ruin: [6..10] gap [10..14] [14..18]
-  wallSegment(16, 46, 4, 1)
-  wallSegment(52, 40.5, 1, 5) // east ruin along x=52: [38..43] gap [43..47] [47..52]
-  wallSegment(52, 49.5, 1, 5)
 
-  // entrance stones and sign
-  for (const x of [28.5, 35.5]) spawn({ shape: 'box', pos: v(x, 2, 10), scale: v(1.1, 4, 1.1), euler: [0, 45, 0], m: M.crystalCyan, collider: true })
-  const sign = engine.addEntity()
-  Transform.create(sign, { position: v(32, 4.8, 10) })
-  Billboard.create(sign, { billboardMode: BillboardMode.BM_Y })
-  TextShape.create(sign, { text: 'AURALIS', fontSize: 4, textColor: Color4.fromHexString('#FFE6A8'), outlineWidth: 0.2, outlineColor: Color3.fromHexString('#3A1E50') })
+  // The battlefield floor is intentionally empty: trees, crystals, flowers, ruins,
+  // temple, river and bridge were removed for the redesign. The builders above
+  // (tree, crystalFormation, giantFlower, column, arch, wallSegment, island…) are kept
+  // so new set dressing can be placed quickly — keep it at the edges of the arena.
 
   // floating islands: the kingdom continues beyond the valley
-  island(12, 26, 14, 1.1)
-  island(52, 30, 26, 1.3)
-  island(18, 34, 52, 1)
-  island(48, 24, 54, 0.8)
-  island(30, 40, 28, 0.7)
+  island(12 * K, 28 * K, 14 * K, 1.4)
+  island(52 * K, 32 * K, 26 * K, 1.6)
+  island(18 * K, 36 * K, 52 * K, 1.3)
+  island(48 * K, 26 * K, 54 * K, 1.1)
+  island(30 * K, 42 * K, 28 * K, 0.9)
 }
 
 // ---------------------------------------------------------------- mood

@@ -257,7 +257,15 @@ export function forwardFromYaw(yawDeg: number) {
 // ---------------------------------------------------------------- terrain
 
 // Walkable area of the arena (the cliffs sit outside it).
-export const ARENA = { minX: 6, maxX: 58, minZ: 6, maxZ: 58 }
+/** Scene size in metres. Must equal scene.json's parcel grid × 16 (6 × 6 parcels = 96 m). */
+export const WORLD = 96
+/** Layout scale: the valley was designed at 64 m; every layout position is multiplied by K. */
+export const K = WORLD / 64
+/** A layout position (in the 64 m design space) converted to real scene coordinates. */
+export function P(x: number, z: number, y = 0) {
+  return Vector3.create(x * K, y, z * K)
+}
+export const ARENA = { minX: 6, maxX: WORLD - 6, minZ: 6, maxZ: WORLD - 6 }
 
 type HeightBlock = { minX: number; maxX: number; minZ: number; maxZ: number; top: number }
 type Ramp = { minX: number; maxX: number; minZ: number; maxZ: number; axis: 'x' | 'z'; from: number; to: number }
