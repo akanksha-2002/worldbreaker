@@ -49,13 +49,18 @@ function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 
       const a = (i / n) * Math.PI * 2 + rand(-0.4, 0.4)
       const rr = i === 0 ? 0 : 0.6 * sz
       const big = i === 0
-      stoneChunk({
-        parent: root,
-        pos: v(Math.cos(a) * rr, (big ? 0.65 : 0.38) * sz, Math.sin(a) * rr),
-        scale: big ? v(1.6 * sz, 1.3 * sz, 1.5 * sz) : v(rand(0.8, 1.1) * sz, rand(0.7, 0.9) * sz, rand(0.8, 1.1) * sz),
-        euler: [rand(-10, 10), rand(0, 360), rand(-10, 10)],
-        vein: big || i % 2 === 1
-      })
+      if (hasModel('stoneBlock')) {
+        const k = (big ? 2.1 : rand(1.2, 1.6)) * sz
+        const h = spawn({ parent: root, pos: v(Math.cos(a) * rr, (big ? 0.55 : 0.3) * sz, Math.sin(a) * rr), euler: [rand(-20, 20), rand(0, 360), rand(-25, 25)], scale: v(k, k, k) })
+        model('stoneBlock', h)
+      } else
+        stoneChunk({
+          parent: root,
+          pos: v(Math.cos(a) * rr, (big ? 0.65 : 0.38) * sz, Math.sin(a) * rr),
+          scale: big ? v(1.6 * sz, 1.3 * sz, 1.5 * sz) : v(rand(0.8, 1.1) * sz, rand(0.7, 0.9) * sz, rand(0.8, 1.1) * sz),
+          euler: [rand(-10, 10), rand(0, 360), rand(-10, 10)],
+          vein: big || i % 2 === 1
+        })
     }
     radius = 1.25 * sz
   } else if (kind === 'crystal') {
@@ -125,7 +130,7 @@ function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 
 
 /**
  * Smashable terrain covering the battlefield (Bananza-style): basalt outcrops and glowing
- * crystal clusters. Each one breaks into throwable fragments and regrows ~22 s later.
+ * crystal clusters. Each one breaks into throwable fragments and regrows ~12 s later.
  * Vorax ploughs straight through them. Layout is seeded, so it's the same every visit.
  */
 export function buildDestructibles() {
@@ -137,11 +142,11 @@ export function buildDestructibles() {
     { x: ARENA_CENTER.x, z: ARENA_CENTER.z, r: 5 } // the centre medallion
   ]
   let tries = 0
-  while (spots.length < 34 && tries++ < 4000) {
+  while (spots.length < 46 && tries++ < 6000) {
     const x = ARENA.minX + 3 + rnd() * (ARENA.maxX - ARENA.minX - 6)
     const z = ARENA.minZ + 3 + rnd() * (ARENA.maxZ - ARENA.minZ - 6)
     if (keepClear.some((k) => Math.hypot(x - k.x, z - k.z) < k.r)) continue
-    if (spots.some((s) => Math.hypot(x - s.x, z - s.z) < 6.2)) continue
+    if (spots.some((s) => Math.hypot(x - s.x, z - s.z) < 5.3)) continue
     spots.push({ x, z })
   }
   spots.forEach((s, i) => {
@@ -155,7 +160,10 @@ export function buildDestructibles() {
       const z = ARENA.minZ + 1 + rnd() * (ARENA.maxZ - ARENA.minZ - 2)
       if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 3) continue
       const k = 0.25 + rnd() * 0.35
-      stoneChunk({ pos: v(x, k * 0.3, z), scale: v(k * 1.3, k * 0.8, k), vein: false })
+      if (hasModel('stoneBlock')) {
+        const h = spawn({ pos: v(x, k * 0.2, z), euler: [rnd() * 30 - 15, rnd() * 360, rnd() * 30 - 15], scale: v(k * 1.4, k * 1.4, k * 1.4) })
+        model('stoneBlock', h)
+      } else stoneChunk({ pos: v(x, k * 0.3, z), scale: v(k * 1.3, k * 0.8, k), vein: false })
     }
   }
 }
@@ -173,7 +181,7 @@ function breakIt(d: Destructible, byBoss = false) {
   flash(center, 2.2, d.kind === 'crystal' ? M.crystalCyan : M.white, 0.25)
   sfx(d.kind === 'crystal' ? 'shatter' : 'smash')
   // rewards
-  const frags = d.kind === 'pillar' || d.kind === 'wall' ? 2 : d.kind === 'container' ? 0 : 1
+  const frags = d.kind === 'pillar' || d.kind === 'wall' || d.kind === 'rock' ? 2 : d.kind === 'container' ? 0 : 1
   for (let i = 0; i < frags; i++) {
     const a = rand(0, Math.PI * 2)
     spawnFragment(d.kind === 'crystal' ? 'crystal' : 'rock', v(d.pos.x + Math.cos(a) * (d.radius + 0.8), 0, d.pos.z + Math.sin(a) * (d.radius + 0.8)), true)
@@ -182,7 +190,7 @@ function breakIt(d: Destructible, byBoss = false) {
   if (d.kind === 'container') spawnPickup(d.reward === 'heart' ? 'heart' : 'shard', v(d.pos.x, 0, d.pos.z), d.reward === 'energy' ? 3 : 1)
   if (d.kind === 'wall' && !byBoss) pip('A hidden path! Shortcuts let you slip away from him.', 1, 3)
   if (d.kind === 'rock' && Math.random() < 0.2) spawnPickup('shard', v(d.pos.x, 0, d.pos.z))
-  d.regrowAt = d.kind === 'rock' || d.kind === 'crystal' ? G.now + 22 : 0
+  d.regrowAt = d.kind === 'rock' || d.kind === 'crystal' ? G.now + 12 : 0
 }
 
 // visibility of everything under root (root itself is an empty transform)

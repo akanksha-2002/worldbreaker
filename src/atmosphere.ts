@@ -57,6 +57,7 @@ export function setMood(m: Mood) {
 
 let coreLight: Entity
 let flashLight: Entity
+let ballLight: Entity
 let flashT = 0
 let flashDur = 0.3
 let flashPeak = 0
@@ -79,6 +80,7 @@ export function buildLights() {
     point(v(x, 8.6, z), Color3.create(1, 0.55, 0.22), 14000, 18)
   coreLight = point(v(0, -40, 0), Color3.create(1, 0.4, 0.12), 22000, 16)
   flashLight = point(v(0, -40, 0), Color3.create(1, 0.6, 0.3), 0, 22)
+  ballLight = point(v(0, -40, 0), Color3.create(1, 0.45, 0.1), 30000, 14)
 }
 
 /** Vorax's molten heart lights the floor around him; brighter when the core is exposed. */
@@ -105,4 +107,13 @@ export function atmosphereSystem(dt: number) {
     const k = flashT / flashDur
     LightSource.getMutable(flashLight).intensity = flashPeak * k * k
   }
+}
+
+/** The nearest magma ball lights the floor as it rolls (it flickers like fire). */
+export function setBallLight(pos: Vector3 | null, ultimate: boolean) {
+  Transform.getMutable(ballLight).position = pos ?? v(0, -40, 0)
+  if (!pos) return
+  const l = LightSource.getMutable(ballLight)
+  l.color = ultimate ? Color3.create(0.9, 0.3, 1) : Color3.create(1, 0.45, 0.1)
+  l.intensity = 30000 * (0.75 + Math.random() * 0.5)
 }

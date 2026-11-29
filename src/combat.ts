@@ -1,13 +1,13 @@
 // Fragments, throwing, Vorax's projectiles and Volt reflection.
-import { lightFlash } from './atmosphere'
-import { engine, Entity, Transform } from '@dcl/sdk/ecs'
+import { lightFlash, setBallLight } from './atmosphere'
+import { ParticleSystem, PBParticleSystem_BlendMode, PBParticleSystem_SimulationSpace, engine, Entity, Transform } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
-import { M, MatDef, applyMat, spawn, setVisible, v, rand, groundHeight, hdist, clampToArena, ARENA, stoneChunk } from './util'
+import { M, MatDef, applyMat, spawn, setVisible, v, rand, groundHeight, hdist, clampToArena, ARENA, stoneChunk, SPARK_TEX } from './util'
 import { model, hasModel } from './assets'
 import { G, CFG, FragKind, addEnergy, pip } from './state'
 import { burst, flash, popup, shockRing, disc } from './effects'
 import { sfx } from './audio'
-import { bossTargets, bossTakeHit, BossTarget, HitKind } from './boss'
+import { bossTargets, bossTakeHit, BossTarget, HitKind, bossCorePos } from './boss'
 import { hurtPlayer, voltFieldAge, voltFieldActive, markFormUsed } from './player'
 
 // ---------------------------------------------------------------- trails
@@ -41,7 +41,27 @@ function removeTrail(t: Trail) {
 
 type Fragment = { e: Entity; kind: FragKind; pos: Vector3; t: number }
 const fragments: Fragment[] = []
-const MAX_FRAGMENTS = 14
+const MAX_FRAGMENTS = 18
+const LOOSE_MIN = 9 // always this many throwable blocks lying around the battlefield
+let looseTimer = 0
+
+/** Keeps the battlefield stocked with loose blocks (they also pop out of the ground mid-fight). */
+function maintainLoose(dt: number) {
+  if (G.mode !== 'fight') return
+  looseTimer -= dt
+  if (looseTimer > 0 || fragments.length >= LOOSE_MIN) return
+  looseTimer = fragments.length < 4 ? 0.4 : 1.6
+  const pt = Transform.getOrNull(engine.PlayerEntity)
+  const bp = bossCorePos()
+  for (let tries = 0; tries < 12; tries++) {
+    const p = v(rand(ARENA.minX + 2, ARENA.maxX - 2), 0, rand(ARENA.minZ + 2, ARENA.maxZ - 2))
+    if (hdist(p, bp) < 8) continue
+    if (pt && hdist(p, pt.position) < 3) continue
+    spawnFragment('rock', p, true)
+    burst(v(p.x, 0.3, p.z), 5, M.dust, 3, 0.4, 3, 0.7)
+    return
+  }
+}
 
 function fragMat(kind: FragKind): MatDef {
   return kind === 'crystal' ? M.crystalCyan : M.rock
@@ -49,9 +69,9 @@ function fragMat(kind: FragKind): MatDef {
 
 /** Throwable terrain fragment: a basalt chunk (the molten wall model) or a primitive fallback. */
 function makeFragMesh(kind: FragKind, pos: Vector3, parent?: Entity): Entity {
-  if (hasModel('rockChunk')) {
-    const holder = spawn({ pos, scale: kind === 'crystal' ? v(0.5, 0.55, 0.5) : v(0.7, 0.5, 0.55), euler: [rand(0, 40), rand(0, 360), rand(0, 40)], parent })
-    model('rockChunk', holder)
+  if (kind === 'rock' && hasModel('stoneBlock')) {
+    const holder = spawn({ pos, scale: v(0.95, 0.95, 0.95), euler: [rand(-15, 15), rand(0, 360), rand(-15, 15)], parent })
+    model('stoneBlock', holder)
     return holder
   }
   if (kind === 'crystal') return spawn({ shape: 'box', pos, scale: v(0.45, 0.8, 0.45), euler: [30, 0, 30], m: M.crystalCyan, parent })
@@ -135,11 +155,11 @@ function updateCarryVisual() {
     // held low over the right shoulder so it never blocks the camera
     t.position = v(0.55, 1.75 + Math.sin(G.now * 4) * 0.06, -0.15)
     t.rotation = Quaternion.fromEulerDegrees(G.now * 90, G.now * 140, 0)
-    t.scale = hasModel('rockChunk') ? v(0.42, 0.3, 0.33) : carryKind === 'crystal' ? v(0.25, 0.45, 0.25) : v(0.4, 0.32, 0.35)
+    t.scale = carryKind === 'crystal' ? v(0.25, 0.45, 0.25) : hasModel('stoneBlock') ? v(0.5, 0.5, 0.5) : v(0.4, 0.32, 0.35)
     const glow = G.energy >= CFG.enhanceCost
     if (glow !== carryGlow) {
       carryGlow = glow
-      if (!hasModel('rockChunk')) applyMat(carryEntity, glow ? M.crystalGold : fragMat(carryKind!))
+      if (!(carryKind === 'rock' && hasModel('stoneBlock'))) applyMat(carryEntity, glow ? M.crystalGold : fragMat(carryKind!))
     }
   }
 }
@@ -223,7 +243,7 @@ export function throwCarried(charged = false) {
     lightFlash(from, Color3.create(1, 0.75, 0.35), 30000, 0.25)
   }
   if (enhanced) {
-    if (hasModel('rockChunk')) spawn({ shape: 'sphere', parent: e, scale: 1.6, m: M.trailGold })
+    if (kind === 'rock' && hasModel('stoneBlock')) spawn({ shape: 'sphere', parent: e, scale: 1.4, m: M.trailGold })
     else applyMat(e, M.crystalGold)
   }
   const speed = charged ? 40 : 32
@@ -401,6 +421,7 @@ export function fireBossProjectile(kind: BKind, from: Vector3) {
   const shell = spawn({ shape: 'sphere', parent: root, scale: radius * 2.2, m: kind === 'big' ? M.shellOrange : M.shellViolet })
   const shards: Entity[] = []
   for (let i = 0; i < 4; i++) shards.push(spawn({ shape: 'box', parent: root, scale: v(0.25 * radius, 0.6 * radius, 0.25 * radius), m: kind === 'big' ? M.crystalGold : M.vHornHot }))
+  ballFire(root, radius, kind === 'big')
   const chest = playerChest()
   const dir = kind === 'big' ? Vector3.normalize(v(chest.x - from.x, 0, chest.z - from.z)) : Vector3.normalize(Vector3.subtract(chest, from))
   const speed = kind === 'big' ? 11 : 8.5
@@ -424,6 +445,59 @@ export function fireBossProjectile(kind: BKind, from: Vector3) {
   })
   sfx('projectile', 0.9, kind === 'big' ? 0.9 : 0.6)
   if (kind === 'big') sfx('roll', 1)
+}
+
+/** Roaring flames, black smoke and sparks pouring off a magma ball (emitted in world space, so they trail). */
+function ballFire(root: Entity, r: number, big: boolean) {
+  const hot = big ? Color4.create(1, 0.78, 0.3, 1) : Color4.create(1, 0.45, 0.85, 1)
+  const deep = big ? Color4.create(1, 0.3, 0.04, 1) : Color4.create(0.6, 0.1, 0.9, 1)
+  const flames = spawn({ parent: root })
+  ParticleSystem.create(flames, {
+    texture: SPARK_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ADD,
+    simulationSpace: PBParticleSystem_SimulationSpace.PSS_WORLD,
+    rate: 90,
+    lifetime: 0.7,
+    maxParticles: 90,
+    initialSize: { start: r * 0.9, end: r * 1.4 },
+    sizeOverTime: { start: 1, end: 0.15 },
+    initialVelocitySpeed: { start: 0.6, end: 2.2 },
+    gravity: -2.5,
+    initialColor: { start: hot, end: deep },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(0.7, 0.15, 0.02, 0) },
+    shape: ParticleSystem.Shape.Sphere({ radius: r * 0.8 })
+  })
+  const smoke = spawn({ parent: root })
+  ParticleSystem.create(smoke, {
+    texture: SPARK_TEX,
+    simulationSpace: PBParticleSystem_SimulationSpace.PSS_WORLD,
+    rate: 22,
+    lifetime: 1.8,
+    maxParticles: 44,
+    initialSize: { start: r * 1.2, end: r * 1.8 },
+    sizeOverTime: { start: 0.7, end: 2.2 },
+    initialVelocitySpeed: { start: 0.3, end: 1 },
+    gravity: -0.8,
+    initialColor: { start: Color4.create(0.1, 0.07, 0.06, 0.7), end: Color4.create(0.18, 0.1, 0.08, 0.6) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 0.7), end: Color4.create(1, 1, 1, 0) },
+    shape: ParticleSystem.Shape.Sphere({ radius: r * 0.7 })
+  })
+  const sparks = spawn({ parent: root })
+  ParticleSystem.create(sparks, {
+    texture: SPARK_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ADD,
+    simulationSpace: PBParticleSystem_SimulationSpace.PSS_WORLD,
+    rate: 40,
+    lifetime: 1,
+    maxParticles: 50,
+    initialSize: { start: 0.12, end: 0.25 },
+    sizeOverTime: { start: 1, end: 0 },
+    initialVelocitySpeed: { start: 3, end: 7 },
+    gravity: 6,
+    initialColor: { start: Color4.create(1, 0.9, 0.5, 1), end: Color4.create(1, 0.5, 0.1, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(1, 1, 1, 0) },
+    shape: ParticleSystem.Shape.Sphere({ radius: r })
+  })
 }
 
 export function playerChest(): Vector3 {
@@ -454,6 +528,8 @@ function removeBProj(b: BProj) {
 }
 
 function updateBossProjectiles(dt: number) {
+  const lit = bprojs.find((b) => b.kind === 'big' || b.kind === 'ultimate')
+  setBallLight(lit ? lit.pos : null, lit?.kind === 'ultimate')
   const chest = playerChest()
   const fieldActive = voltFieldActive()
   const age = voltFieldAge()
@@ -616,6 +692,7 @@ export function clearBossProjectiles() {
 }
 
 export function combatSystem(dt: number) {
+  maintainLoose(dt)
   for (const f of fragments) {
     f.t += dt
     const tr = Transform.getMutable(f.e)

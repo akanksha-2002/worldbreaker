@@ -32,8 +32,8 @@ export const VORAX_MODEL_SCALE = 1.37 // model units -> rig units (the rig is th
 
 export const ASSETS = {
   // Vorax hangs off his hip pivot; this offset puts the model's centre where the rig expects it.
-  vorax: { src: 'assets/models/vorax.glb', scale: VORAX_MODEL_SCALE, offset: [0, 0.27, 0.82], rotation: [0, 0, 0], clips: {} } as AssetSlot,
-  voraxPhase2: { src: 'assets/models/vorax_phase2.glb', scale: VORAX_MODEL_SCALE, offset: [0, 0.27, 0.82], rotation: [0, 0, 0], clips: {} } as AssetSlot,
+  vorax: { src: 'assets/models/vorax.glb', scale: VORAX_MODEL_SCALE, offset: [-0.58, 0.27, 0.82], rotation: [0, 0, 0], clips: {} } as AssetSlot,
+  voraxPhase2: { src: 'assets/models/vorax_phase2.glb', scale: VORAX_MODEL_SCALE, offset: [-0.58, 0.27, 0.82], rotation: [0, 0, 0], clips: {} } as AssetSlot,
   // Battlefield: placed by world.ts (position/levelling) — scale/rotation here are applied under that.
   battlefield: { src: 'assets/models/battlefield.glb', scale: 1, rotation: [0, 0, 1.18] } as AssetSlot,
   // Hazards, fitted to a 1 m unit so the game can scale them freely
@@ -41,6 +41,8 @@ export const ASSETS = {
   moltenPuddle: { src: 'assets/models/molten_pool.glb', scale: [1 / 2.5, 0.6, 1 / 2.05], offset: [0, 0.02, 0] } as AssetSlot,
   energyBall: { src: 'assets/models/energy_ball.glb', scale: 1 / 0.3 } as AssetSlot,
   /** basalt chunks (fragments, armour plates, debris) reuse the molten wall model */
+  // Your stone block (tex_mesh_6), matte, 3k tris. Unit-normalised to ~1 x 0.66 x 0.5 m.
+  stoneBlock: { src: 'assets/models/stone_block.glb', scale: [1 / 0.6, 1 / 0.4, 1 / 0.3] } as AssetSlot,
   rockChunk: { src: '', // retired: looked like glossy orange shards in-client
     scale: [1 / 0.6, 1 / 0.264, 1 / 0.146] } as AssetSlot,
   crystalSpike: { src: '', scale: 1 } as AssetSlot,
@@ -48,7 +50,8 @@ export const ASSETS = {
   gauntletTitan: { src: 'assets/models/gauntlet_titan.glb', scale: 0.8, offset: [0, 0, 0], rotation: [0, 0, 0] } as AssetSlot,
   gauntletVolt: { src: 'assets/models/gauntlet_volt.glb', scale: 0.8, offset: [0, 0, 0], rotation: [0, 0, 0] } as AssetSlot,
   // Moki is supplied but not used: Decentraland can't animate a custom player model (see README)
-  moki: { src: '', scale: 1 } as AssetSlot,
+  // Moki, the hero (tex_mesh_10, stone golem, 6k tris). 0.32 m model -> ~1.7 m, feet on the ground.
+  moki: { src: 'assets/models/moki.glb', scale: 5.3, offset: [0, 0.85, 0] } as AssetSlot,
   // Breakable props / scenery (not used on the jade battlefield)
   crystal: { src: '', scale: 1 } as AssetSlot,
   rock: { src: '', scale: 1 } as AssetSlot,

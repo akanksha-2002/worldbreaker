@@ -4,6 +4,8 @@ import {
   Entity,
   Transform,
   AvatarAttach,
+  AvatarModifierArea,
+  AvatarModifierType,
   AvatarAnchorPointType,
   inputSystem,
   InputAction,
@@ -21,7 +23,7 @@ import { lightFlash } from './atmosphere'
 import { burst, disc, flash, popup, shockRing, crater } from './effects'
 import { sfx } from './audio'
 import { smashAt, spawnPickup } from './destructibles'
-import { model } from './assets'
+import { model, hasModel } from './assets'
 import { nearestFragment, takeFragment, throwCarried, fireDischarge, spawnFragment } from './combat'
 import { purify } from './corruption'
 import { bossSmash, bossGroundPound } from './boss'
@@ -62,10 +64,71 @@ type Hand = { root: Entity; pop: Entity; titan: Entity | null; volt: Entity | nu
 const hands: Hand[] = []
 
 /** One gauntlet per hand: the supplied Titan/Volt GLBs (left hand mirrored by rotation). */
+// ---------------------------------------------------------------- Moki (the hero model replaces the avatar)
+let mokiRig: Entity | null = null // follows the player (yaw only)
+let mokiBody: Entity | null = null // bobs, leans and punches
+const MOKI_HANDS = [v(-0.45, 0.62, 0.05), v(0.45, 0.62, 0.05)]
+let lastPos: Vector3 | null = null
+let walkPhase = 0
+let moveAmt = 0
+let punchT = 0
+let landT = 0
+let wasAir = false
+
+function buildMoki(): boolean {
+  if (!hasModel('moki')) return false
+  // hide the native avatar (and nametag) everywhere in the scene; Moki takes its place
+  const area = engine.addEntity()
+  Transform.create(area, { position: v(48, 30, 48), scale: v(96, 60, 96) })
+  AvatarModifierArea.create(area, { area: v(96, 60, 96), modifiers: [AvatarModifierType.AMT_HIDE_AVATARS], excludeIds: [] })
+  mokiRig = spawn({ parent: engine.PlayerEntity })
+  mokiBody = spawn({ parent: mokiRig })
+  model('moki', mokiBody)
+  return true
+}
+
+function mokiPunch() {
+  punchT = 1
+}
+
+function animateMoki(dt: number) {
+  if (!mokiBody) return
+  const p = Transform.get(engine.PlayerEntity).position
+  let speed = 0
+  if (lastPos && dt > 0) speed = Math.hypot(p.x - lastPos.x, p.z - lastPos.z) / dt
+  lastPos = v(p.x, p.y, p.z)
+  if (speed > 30) speed = 0 // teleport
+  moveAmt = smooth(moveAmt, Math.min(1, speed / 5), 10, dt)
+  walkPhase += dt * (4 + speed * 1.6)
+  const air = isAirborne()
+  if (wasAir && !air) landT = 1
+  wasAir = air
+  landT = Math.max(0, landT - dt * 5)
+  punchT = Math.max(0, punchT - dt * 4)
+  const bob = Math.abs(Math.sin(walkPhase)) * 0.09 * moveAmt
+  const squash = 1 - landT * 0.12
+  const punch = Math.sin(punchT * Math.PI)
+  const tb = Transform.getMutable(mokiBody)
+  tb.position = v(0, bob - landT * 0.08, 0)
+  tb.rotation = Quaternion.fromEulerDegrees(moveAmt * 9 + punch * 16 + (air ? -6 : 0), 0, Math.sin(walkPhase) * 4 * moveAmt)
+  tb.scale = v(1 + landT * 0.06, squash, 1 + landT * 0.06)
+  // fists swing while running and drive forward on a punch
+  for (let i = 0; i < hands.length; i++) {
+    const h = hands[i]
+    const base = MOKI_HANDS[i]
+    const swing = Math.sin(walkPhase + (i ? Math.PI : 0)) * 0.22 * moveAmt
+    const thrust = punch * (i === 1 ? 0.55 : 0.25)
+    Transform.getMutable(h.root).position = v(base.x * (1 - punch * 0.3), base.y + punch * 0.35, base.z + swing + thrust)
+  }
+}
+
 function gauntlet(anchor: AvatarAnchorPointType, left: boolean): Entity[] {
   const root = engine.addEntity()
-  Transform.create(root, {})
-  AvatarAttach.create(root, { anchorPointId: anchor })
+  if (mokiBody) Transform.create(root, { parent: mokiBody, position: MOKI_HANDS[left ? 0 : 1] })
+  else {
+    Transform.create(root, {})
+    AvatarAttach.create(root, { anchorPointId: anchor })
+  }
   // 'pop' is scaled for the transformation flash; models sit inside it
   const pop = spawn({ parent: root, rot: Quaternion.fromEulerDegrees(0, left ? 180 : 0, 0) })
   const titan = model('gauntletTitan', pop)
@@ -82,6 +145,7 @@ function gauntlet(anchor: AvatarAnchorPointType, left: boolean): Entity[] {
 }
 
 export function buildPlayerVisuals() {
+  buildMoki()
   gauntletL = gauntlet(AvatarAnchorPointType.AAPT_LEFT_HAND, true)
   gauntletR = gauntlet(AvatarAnchorPointType.AAPT_RIGHT_HAND, false)
   heart = spawn({ shape: 'box', parent: engine.PlayerEntity, pos: v(0, 1.3, 0.22), scale: v(0.12, 0.12, 0.12), euler: [45, 0, 45], m: M.crystalCyan })
@@ -207,6 +271,7 @@ function selectForm(f: Form) {
 
 /** Titan ground pound (jump, then click): a shockwave that rips up chunks and staggers Vorax. */
 function groundPound() {
+  mokiPunch()
   const p = Transform.get(engine.PlayerEntity).position
   const g = groundHeight(p.x, p.z)
   const at = v(p.x, g, p.z)
@@ -256,6 +321,7 @@ function primary() {
       return
     }
     G.smashCd = CFG.smashCooldown
+    mokiPunch()
     const front = Vector3.add(p, Vector3.scale(Vector3.rotate(Vector3.Forward(), pt.rotation), 1.2))
     const hitBoss = bossSmash(p)
     const hitObj = smashAt(front, 2.4) || smashAt(p, 1.8)
@@ -331,6 +397,7 @@ function interact() {
 
 /** Input + visuals. Encounter flow (start / retry) is handled in encounter.ts via the returned flags. */
 export function playerSystem(dt: number): { pressedE: boolean } {
+  animateMoki(dt)
   G.formCd = Math.max(0, G.formCd - dt)
   G.smashCd = Math.max(0, G.smashCd - dt)
   G.parryCd = Math.max(0, G.parryCd - dt)

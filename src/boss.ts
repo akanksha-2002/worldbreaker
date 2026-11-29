@@ -1,5 +1,5 @@
 // VORAX, THE WORLD DEVOURER — rig, animation, five attacks, armour, two phases, Extinction Pulse.
-import { engine, Entity, Transform, MeshCollider, Material, MaterialTransparencyMode, ParticleSystem, PBParticleSystem_BlendMode } from '@dcl/sdk/ecs'
+import { engine, Entity, Transform, MeshCollider, Material, MaterialTransparencyMode, ParticleSystem, PBParticleSystem_BlendMode, PBParticleSystem_SimulationSpace } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { M, MatDef, applyMat, spawn, setVisible, v, rand, pick, hdist, smooth, angleDiff, yawTo, forwardFromYaw, clamp, groundHeight, P, K, ARENA, SPARK_TEX } from './util'
 import { G, CFG, banner, pip, isAirborne } from './state'
@@ -61,8 +61,8 @@ const GEO = MODEL
       plateR: v(0.5, 0.02, 2.95),
       plateSize: v(0.8, 1.25, 0.35),
       plateR2: 0.85,
-      head: v(0, 1.1, 3.15),
-      mouth: v(0, 0.76, 3.75),
+      head: v(0, 1.1, 3.3),
+      mouth: v(0, 0.68, 3.85),
       body: v(0, 0.41, 1.23),
       bodyR: 2.5,
       feetL: v(-1.4, -1.93, 3.3),
@@ -231,6 +231,9 @@ function buildRig(): Rig {
   // Optional GLB models (see assets.ts). Gameplay points are unaffected.
   const model1 = model('vorax', pivot)
   const model2 = model('voraxPhase2', pivot)
+  if (model1) addEyes(model1)
+  if (model1) addChestFurnace(core)
+  if (model2) addEyes(model2)
   if (model2) setVisible(model2, false)
   if (model1) for (const e of visuals) setVisible(e, false)
   buildPresence(root)
@@ -283,7 +286,91 @@ function buildPresence(root: Entity) {
   unscaled.push({ e: smoke, size: 1 })
 }
 
+// Glowing eyes, measured on the model's face (model-local units; the face sits right of centre)
+const EYE_SPOTS = [v(0.62, 0.63, 2.1), v(0.28, 0.63, 2.08)]
+const eyeEnts: Entity[] = []
+const EYE_HALO = mat('#FF7A1A', { glow: '#FF5A00', ei: 3, a: 0.45 })
+function addEyes(m: Entity) {
+  for (const p of EYE_SPOTS) {
+    const e = spawn({ shape: 'sphere', parent: m, pos: p, scale: v(0.12, 0.08, 0.06), m: M.vEye })
+    spawn({ shape: 'sphere', parent: e, scale: v(2.2, 2.4, 1.6), m: EYE_HALO })
+    eyeEnts.push(e)
+  }
+}
+// The chest burns like an open furnace: a molten glow around the heart plus rising embers
+let furnace: Entity | null = null
+const FURNACE_M = mat('#FF6A1A', { glow: '#FF4A00', ei: 4, a: 0.38 })
+const FURNACE_HOT = mat('#FFC060', { glow: '#FFB030', ei: 5, a: 0.5 })
+function addChestFurnace(core: Entity) {
+  furnace = spawn({ shape: 'sphere', parent: core, scale: 1.9, m: FURNACE_M })
+  spawn({ shape: 'sphere', parent: furnace, scale: 0.62, m: FURNACE_HOT })
+  const embers = spawn({ parent: core })
+  ParticleSystem.create(embers, {
+    texture: SPARK_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ADD,
+    simulationSpace: PBParticleSystem_SimulationSpace.PSS_WORLD,
+    rate: 35,
+    lifetime: 1.4,
+    maxParticles: 60,
+    initialSize: { start: 0.12, end: 0.28 },
+    sizeOverTime: { start: 1, end: 0 },
+    initialVelocitySpeed: { start: 0.5, end: 1.6 },
+    gravity: -1.2,
+    initialColor: { start: Color4.create(1, 0.8, 0.3, 1), end: Color4.create(1, 0.35, 0.05, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(1, 0.2, 0, 0) },
+    shape: ParticleSystem.Shape.Sphere({ radius: 0.6 })
+  })
+}
+let mouthFx: Entity | null = null
+function buildMouthFx() {
+  mouthFx = engine.addEntity()
+  Transform.create(mouthFx, { position: v(0, -40, 0) })
+  // molten drool and smoke curling out of his jaws
+  ParticleSystem.create(mouthFx, {
+    texture: SPARK_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ADD,
+    simulationSpace: PBParticleSystem_SimulationSpace.PSS_WORLD,
+    rate: 30,
+    lifetime: 1.1,
+    maxParticles: 50,
+    initialSize: { start: 0.25, end: 0.5 },
+    sizeOverTime: { start: 1, end: 0.2 },
+    initialVelocitySpeed: { start: 0.3, end: 1 },
+    gravity: 3,
+    initialColor: { start: Color4.create(1, 0.75, 0.25, 1), end: Color4.create(1, 0.3, 0.05, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(0.7, 0.1, 0, 0) },
+    shape: ParticleSystem.Shape.Sphere({ radius: 0.5 })
+  })
+}
+let nextGrowl = 0
+function growl() {
+  sfx('roar', 0.75, 0.8 + Math.random() * 0.2)
+  B.shake = Math.max(B.shake, 0.7)
+  lightFlash(mouthPos(), Color3.create(1, 0.3, 0.05), 45000, 0.6)
+}
+
+function hidePresence() {
+  setCoreLight(null, false, 0)
+  if (mouthFx) Transform.getMutable(mouthFx).position = v(0, -40, 0)
+}
+
 function updatePresence() {
+  if (!mouthFx) buildMouthFx()
+  if (MODEL && mouthFx) Transform.getMutable(mouthFx).position = mouthPos()
+  // eyes flare when he is winding up an attack
+  const angry = B.state === 'attack' && B.sub === 'warn'
+  const k = (angry ? 1.5 : 1) * (0.9 + 0.1 * Math.sin(G.now * 9))
+  for (const e of eyeEnts) Transform.getMutable(e).scale = v(0.12 * k, 0.08 * k, 0.06 * k)
+  if (furnace) {
+    // a slow heartbeat; racing and bigger once the core is exposed
+    const beat = Math.pow(Math.max(0, Math.sin(G.now * (G.coreExposed ? 7 : 3.2))), 3)
+    const f = (G.coreExposed ? 2.4 : 1.8) + beat * 0.45
+    Transform.getMutable(furnace).scale = v(f, f, f)
+  }
+  if ((B.state === 'idle' || B.state === 'move') && B.downUntil === 0 && G.now > nextGrowl) {
+    if (nextGrowl > 0) growl()
+    nextGrowl = G.now + 7 + Math.random() * 5
+  }
   setCoreLight(bossCorePos(), G.coreExposed, Math.sin(G.now * (G.coreExposed ? 8 : 3)))
   for (const u of unscaled) {
     const k = u.size / B.scale
@@ -1356,7 +1443,7 @@ function updateIntro(dt: number) {
 export function bossSystem(dt: number) {
   if (!R) return
   if (B.state === 'hidden' || B.state === 'gone') {
-    setCoreLight(null, false, 0)
+    hidePresence()
     return
   }
   if (B.freeze > 0) {
