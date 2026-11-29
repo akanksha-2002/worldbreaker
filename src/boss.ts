@@ -1,52 +1,44 @@
-// VORAX, THE WORLD DEVOURER — rig, animation, attack scheduler, armour, shield and phases.
+// VORAX, THE WORLD DEVOURER — rig, animation, five attacks, armour, two phases, Extinction Pulse.
 import { engine, Entity, Transform } from '@dcl/sdk/ecs'
 import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
-import {
-  M,
-  MatDef,
-  applyMat,
-  spawn,
-  setVisible,
-  v,
-  rand,
-  pick,
-  hdist,
-  smooth,
-  angleDiff,
-  yawTo,
-  forwardFromYaw,
-  clamp,
-  groundHeight
-} from './util'
+import { M, MatDef, applyMat, spawn, setVisible, v, rand, pick, hdist, smooth, angleDiff, yawTo, forwardFromYaw, clamp, groundHeight } from './util'
 import { G, CFG, banner, pip, isAirborne } from './state'
-import { burst, disc, flash, flyInto, popup, shockRing } from './effects'
+import { burst, flash, flyInto, popup, shockRing, spikeRing, crater, disc } from './effects'
 import { sfx, music } from './audio'
-import { fireBossProjectile, playerChest, spawnFragment, setUltimateMissHandler, clearBossProjectiles, hasLiveUltimate } from './combat'
+import { fireBossProjectile, spawnFragment, setUltimateMissHandler, clearBossProjectiles, hasLiveUltimate } from './combat'
 import { hurtPlayer, markFormUsed } from './player'
 import { crushAround } from './destructibles'
 import { corruptArea, corruptCone, absorbAll, setCorruptionRate } from './corruption'
+import { flareCrystals } from './world'
+import { model, playClip, hasModel } from './assets'
 
-export type HitKind = 'fragment' | 'seed' | 'reflect' | 'bolt' | 'smash' | 'ultimate'
-export type TargetId = 'plateL' | 'plateR' | 'shield' | 'core' | 'body'
+export type HitKind = 'fragment' | 'reflect' | 'bolt' | 'smash' | 'ultimate'
+export type TargetId = 'plateL' | 'plateR' | 'core' | 'body'
 export type BossTarget = { id: TargetId; pos: Vector3; r: number; priority: number }
 export type Hit = { kind: HitKind; dmg: number; armour: number; target: TargetId; pos: Vector3; enhanced: boolean }
 
-type Attack = 'slam' | 'charge' | 'tail' | 'barrage' | 'cannon' | 'breath'
+/** The four regular attacks. The fifth, Extinction Pulse, is the phase II finale. */
+type Attack = 'slam' | 'charge' | 'cannon' | 'breath'
 type State = 'hidden' | 'intro' | 'idle' | 'move' | 'attack' | 'transition' | 'pulse' | 'exhausted' | 'dying' | 'gone'
 
 const TIMING: Record<Attack, { warn: number; act: number; rec: number }> = {
-  slam: { warn: 1.6, act: 0.5, rec: 2.5 },
-  charge: { warn: 1.8, act: 2.2, rec: 3 },
-  tail: { warn: 1.5, act: 0.9, rec: 2 },
-  barrage: { warn: 1.2, act: 1.0, rec: 2 },
-  cannon: { warn: 2, act: 0.4, rec: 3 },
-  breath: { warn: 2, act: 1.0, rec: 2.5 }
+  slam: { warn: 1.6, act: 0.5, rec: 2.5 }, // Earthshatter
+  charge: { warn: 1.8, act: 2.0, rec: 3 }, // Rampage
+  cannon: { warn: 2, act: 0.4, rec: 2.6 }, // Devourer's Cannon
+  breath: { warn: 2, act: 1.1, rec: 2.4 } // Corruption Breath
+}
+export const ATTACK_NAMES: Record<Attack, string> = {
+  slam: 'EARTHSHATTER',
+  charge: 'RAMPAGE',
+  cannon: "DEVOURER'S CANNON",
+  breath: 'CORRUPTION BREATH'
 }
 
-const WAYPOINTS = [v(32, 0, 42), v(41, 0, 29), v(23, 0, 31), v(32, 0, 34), v(38, 0, 46), v(22, 0, 42)]
-const INTRO_POS = v(40, 0, 47)
-const PILLAR_POS = v(43, 0, 47.5)
+const WAYPOINTS = [v(16, 0, 33), v(11, 0, 30), v(21, 0, 29.5), v(16, 0, 25), v(12, 0, 15), v(20, 0, 15.5)]
+const INTRO_POS = v(15.5, 0, 36.5)
+const PILLAR_POS = v(19, 0, 38)
 const PIVOT = v(0, 4.2, -2.2)
+const LANE = { minX: 7, maxX: 25, minZ: 10, maxZ: 38 }
 
 // ---------------------------------------------------------------- rig
 
@@ -59,7 +51,6 @@ type Rig = {
   core: Entity
   plates: Entity[]
   plateTrim: Entity[]
-  shield: Entity
   horns: Entity[]
   hornParts: Entity[]
   eyes: Entity[]
@@ -71,11 +62,17 @@ type Rig = {
   spikes: Entity[]
   stars: Entity[]
   bodyParts: Entity[]
+  visuals: Entity[] // every primitive that a GLB model replaces
+  model1: Entity | null
+  model2: Entity | null
 }
 let R: Rig
+let visuals: Entity[] = []
 
-function part(parent: Entity, shape: 'box' | 'sphere' | 'cyl' | 'cone', pos: Vector3, scale: Vector3 | number, m: MatDef, euler?: [number, number, number]) {
-  return spawn({ shape, parent, pos, scale, m, euler, rBot: shape === 'cone' ? 0.5 : undefined, rTop: shape === 'cone' ? 0 : undefined })
+function part(parent: Entity, shape: 'box' | 'sphere' | 'cyl' | 'cone', pos: Vector3, scale: Vector3 | number, m: MatDef, euler?: [number, number, number], replaceable = true) {
+  const e = spawn({ shape, parent, pos, scale, m, euler, rBot: shape === 'cone' ? 0.5 : undefined, rTop: shape === 'cone' ? 0 : undefined })
+  if (replaceable) visuals.push(e)
+  return e
 }
 
 function leg(parent: Entity, at: Vector3, len: number, body: Entity[]): Entity {
@@ -89,6 +86,7 @@ function leg(parent: Entity, at: Vector3, len: number, body: Entity[]): Entity {
 }
 
 function buildRig(): Rig {
+  visuals = []
   const body: Entity[] = []
   const root = spawn({ pos: v(INTRO_POS.x, -14, INTRO_POS.z) })
   const backLegs = [leg(root, v(-2.4, 4.2, -2.2), 4.2, body), leg(root, v(2.4, 4.2, -2.2), 4.2, body)]
@@ -101,11 +99,10 @@ function buildRig(): Rig {
   part(pivot, 'box', v(-2.75, 3.35, 5.0), v(1.7, 0.25, 3.1), M.vArmourTrim, [0, 0, 10])
   part(pivot, 'box', v(2.75, 3.35, 5.0), v(1.7, 0.25, 3.1), M.vArmourTrim, [0, 0, -10])
   const frontLegs = [leg(pivot, v(-2.6, 0.2, 5.6), 4.4, body), leg(pivot, v(2.6, 0.2, 5.6), 4.4, body)]
-  // core + armour plates
-  const core = part(pivot, 'sphere', v(0, 0.6, 6.7), 2.2, M.vCore)
-  const plates = [part(pivot, 'box', v(-0.75, 0.6, 7.3), v(1.55, 2.7, 0.6), M.vArmour, [0, -14, 0]), part(pivot, 'box', v(0.75, 0.6, 7.3), v(1.55, 2.7, 0.6), M.vArmour, [0, 14, 0])]
-  const plateTrim = [part(plates[0], 'box', v(0, 0, 0.55), v(0.8, 0.85, 0.2), M.vArmourTrim), part(plates[1], 'box', v(0, 0, 0.55), v(0.8, 0.85, 0.2), M.vArmourTrim)]
-  // neck + head
+  // gameplay parts: always primitive so they stay readable on top of any model
+  const core = part(pivot, 'sphere', v(0, 0.6, 6.7), 2.2, M.vCore, undefined, false)
+  const plates = [part(pivot, 'box', v(-0.75, 0.6, 7.3), v(1.55, 2.7, 0.6), M.vArmour, [0, -14, 0], false), part(pivot, 'box', v(0.75, 0.6, 7.3), v(1.55, 2.7, 0.6), M.vArmour, [0, 14, 0], false)]
+  const plateTrim = [part(plates[0], 'box', v(0, 0, 0.55), v(0.8, 0.85, 0.2), M.vArmourTrim, undefined, false), part(plates[1], 'box', v(0, 0, 0.55), v(0.8, 0.85, 0.2), M.vArmourTrim, undefined, false)]
   body.push(part(pivot, 'box', v(0, 1.8, 7.2), v(2.8, 2.6, 2.6), M.vBody))
   const head = spawn({ parent: pivot, pos: v(0, 2.4, 8.2) })
   body.push(part(head, 'box', v(0, 0.2, 1.0), v(3.0, 2.2, 2.8), M.vBody))
@@ -115,8 +112,7 @@ function buildRig(): Rig {
   body.push(part(jaw, 'box', v(0, -0.2, 1.1), v(2.6, 0.7, 2.6), M.vBodyDark))
   for (const dx of [-0.9, -0.3, 0.3, 0.9]) part(jaw, 'cone', v(dx, 0.35, 2.15), v(0.28, 0.5, 0.28), M.vClaw)
   for (const dx of [-0.8, 0.8]) part(head, 'cone', v(dx, -0.95, 2.25), v(0.3, 0.6, 0.3), M.vClaw, [180, 0, 0])
-  const mouthGlow = part(head, 'sphere', v(0, -0.7, 2.6), 0.01, M.vMouth)
-  // horns
+  const mouthGlow = part(head, 'sphere', v(0, -0.7, 2.6), 0.01, M.vMouth, undefined, false)
   const horns: Entity[] = []
   const hornParts: Entity[] = []
   for (const s of [-1, 1]) {
@@ -127,7 +123,6 @@ function buildRig(): Rig {
     hornParts.push(part(h2, 'cone', v(0, 2.0, 0), v(0.48, 0.9, 0.48), M.vHornHot))
     horns.push(h)
   }
-  // tail
   const tail: Entity[] = []
   let prev = spawn({ parent: pivot, pos: v(0, 0.9, -0.8) })
   tail.push(prev)
@@ -140,13 +135,8 @@ function buildRig(): Rig {
     prev = next
   }
   part(prev, 'cone', v(0, 0, -0.6), v(0.9, 1.6, 0.9), M.vHornHot, [-90, 0, 0])
-  // floating fragments around the shoulders
   const orbit: Entity[] = []
-  for (let i = 0; i < 6; i++) orbit.push(part(pivot, 'box', v(0, 3, 3), 0.6, i % 2 ? M.vArmour : M.vHorn, [rand(0, 90), rand(0, 90), 0]))
-  // shield
-  const shield = part(pivot, 'sphere', v(0, 1.2, 5.6), 9.4, M.vShield)
-  setVisible(shield, false)
-  // phase 3 extras
+  for (let i = 0; i < 6; i++) orbit.push(part(pivot, 'box', v(0, 3, 3), 0.6, i % 2 ? M.vArmour : M.vHorn, [rand(0, 90), rand(0, 90), 0], false))
   const cracks: Entity[] = []
   for (const [x, y, z, rz] of [
     [-2.52, 1.2, 2.0, 30],
@@ -167,11 +157,16 @@ function buildRig(): Rig {
   }
   const stars: Entity[] = []
   for (let i = 0; i < 3; i++) {
-    const st = part(head, 'sphere', v(0, 2.2, 1), 0.35, M.dizzy)
+    const st = part(head, 'sphere', v(0, 2.2, 1), 0.35, M.dizzy, undefined, false)
     setVisible(st, false)
     stars.push(st)
   }
-  return { root, pivot, head, jaw, mouthGlow, core, plates, plateTrim, shield, horns, hornParts, eyes, frontLegs, backLegs, tail, orbit, cracks, spikes, stars, bodyParts: body }
+  // Optional GLB models (see assets.ts). Gameplay points are unaffected.
+  const model1 = model('vorax', pivot)
+  const model2 = model('voraxPhase2', pivot)
+  if (model2) setVisible(model2, false)
+  if (model1) for (const e of visuals) setVisible(e, false)
+  return { root, pivot, head, jaw, mouthGlow, core, plates, plateTrim, horns, hornParts, eyes, frontLegs, backLegs, tail, orbit, cracks, spikes, stars, bodyParts: body, visuals, model1, model2 }
 }
 
 // ---------------------------------------------------------------- state
@@ -181,7 +176,7 @@ const B = {
   t: 0,
   pos: v(INTRO_POS.x, 0, INTRO_POS.z),
   y: -14,
-  yaw: 200,
+  yaw: 180,
   scale: 1,
   scaleTarget: 1,
   pitch: 0,
@@ -190,18 +185,16 @@ const B = {
   headPitchTarget: 0,
   jaw: 0,
   jawTarget: 0,
-  tailYaw: 0,
   tailLift: 0,
-  spin: 0,
   legPhase: 0,
+  paw: 0,
   walking: false,
   recoil: 0,
+  stagger: 0,
   shake: 0,
   mouth: 0,
   hornScale: 1,
   plates: [2, 2],
-  shieldUp: false,
-  shieldHits: 0,
   attack: null as Attack | null,
   sub: 'warn' as 'warn' | 'act' | 'recover',
   last: null as Attack | null,
@@ -214,17 +207,18 @@ const B = {
   charge: { from: v(0, 0, 0), to: v(0, 0, 0), hit: false },
   slamAt: v(0, 0, 0),
   ringHit: false,
-  shotsFired: 0,
-  transitionTo: 0,
-  pulseStage: 0,
+  stage: 0,
   ultimateLaunched: false,
-  dyingStage: 0,
   lastFootstep: 0,
-  stunned: false
+  lastFx: 0,
+  stunned: false,
+  clip: ''
 }
 
 let telegraph: Entity
 let lane: Entity
+const chevrons: Entity[] = []
+const cracks: Entity[] = []
 let onVictory: (() => void) | null = null
 let onRestore: (() => void) | null = null
 let onPhase: ((p: number) => void) | null = null
@@ -241,6 +235,16 @@ export function buildBoss() {
   lane = spawn({ shape: 'box', pos: v(0, -20, 0), m: M.warn })
   setVisible(telegraph, false)
   setVisible(lane, false)
+  for (let i = 0; i < 6; i++) {
+    const c = spawn({ shape: 'box', pos: v(0, -20, 0), m: M.warnStrong })
+    setVisible(c, false)
+    chevrons.push(c)
+  }
+  for (let i = 0; i < 8; i++) {
+    const c = spawn({ shape: 'box', pos: v(0, -20, 0), m: M.warnStrong })
+    setVisible(c, false)
+    cracks.push(c)
+  }
   setUltimateMissHandler(() => {
     if (B.state === 'pulse' && B.ultimateLaunched) enterExhausted()
   })
@@ -249,27 +253,21 @@ export function buildBoss() {
 // ---------------------------------------------------------------- transforms
 
 function pitchQ() {
-  return Quaternion.fromEulerDegrees(B.pitch + B.recoil * -8, 0, 0)
+  return Quaternion.fromEulerDegrees(B.pitch + B.recoil * -8 + B.stagger * 12, 0, 0)
 }
 function yawQ() {
-  return Quaternion.fromEulerDegrees(0, B.yaw + B.spin, 0)
+  return Quaternion.fromEulerDegrees(0, B.yaw, 0)
 }
 function rootPos() {
   return v(B.pos.x + Math.sin(G.now * 60) * B.shake * 0.25, B.y, B.pos.z + Math.cos(G.now * 53) * B.shake * 0.25)
 }
-
-/** World position of a point given in the body-pivot frame. */
 function pivotToWorld(local: Vector3): Vector3 {
   const inRoot = Vector3.add(Vector3.rotate(local, pitchQ()), PIVOT)
-  const scaled = Vector3.scale(inRoot, B.scale)
-  return Vector3.add(rootPos(), Vector3.rotate(scaled, yawQ()))
+  return Vector3.add(rootPos(), Vector3.rotate(Vector3.scale(inRoot, B.scale), yawQ()))
 }
-
 function headToWorld(local: Vector3): Vector3 {
-  const inPivot = Vector3.add(v(0, 2.4, 8.2), Vector3.rotate(local, Quaternion.fromEulerDegrees(B.headPitch, 0, 0)))
-  return pivotToWorld(inPivot)
+  return pivotToWorld(Vector3.add(v(0, 2.4, 8.2), Vector3.rotate(local, Quaternion.fromEulerDegrees(B.headPitch, 0, 0))))
 }
-
 export function bossCorePos() {
   return pivotToWorld(v(0, 0.6, 6.7))
 }
@@ -279,6 +277,9 @@ function mouthPos() {
 function frontPoint(dist: number) {
   const f = forwardFromYaw(B.yaw)
   return v(B.pos.x + f.x * dist * B.scale, 0, B.pos.z + f.z * dist * B.scale)
+}
+function frontFeet(): Vector3[] {
+  return [pivotToWorld(v(-2.6, -4.2, 6.3)), pivotToWorld(v(2.6, -4.2, 6.3))]
 }
 
 export function bossPosition() {
@@ -291,7 +292,6 @@ export function bossVisible() {
 export function bossTargets(): BossTarget[] {
   const out: BossTarget[] = []
   if (!bossVisible() || B.state === 'intro') return out
-  if (B.shieldUp) out.push({ id: 'shield', pos: pivotToWorld(v(0, 1.2, 5.6)), r: 4.6 * B.scale, priority: 3 })
   if (G.phase === 1 && !G.coreExposed) {
     if (B.plates[0] > 0) out.push({ id: 'plateL', pos: pivotToWorld(v(-0.75, 0.6, 7.3)), r: 1.5 * B.scale, priority: 2 })
     if (B.plates[1] > 0) out.push({ id: 'plateR', pos: pivotToWorld(v(0.75, 0.6, 7.3)), r: 1.5 * B.scale, priority: 2 })
@@ -301,13 +301,18 @@ export function bossTargets(): BossTarget[] {
   return out
 }
 
+function setClip(which: 'idle' | 'walk' | 'slam' | 'charge' | 'roar' | 'hit' | 'death') {
+  if (B.clip === which) return
+  B.clip = which
+  const key = G.phase === 2 && R.model2 ? 'voraxPhase2' : 'vorax'
+  playClip(key === 'voraxPhase2' ? R.model2 : R.model1, key, which)
+}
+
 // ---------------------------------------------------------------- damage
 
 function phaseFloor() {
   if (B.state === 'exhausted') return 0
-  if (G.phase === 1) return CFG.phase2At
-  if (G.phase === 2) return CFG.phase3At
-  return CFG.pulseAt
+  return G.phase === 1 ? CFG.phase2At : CFG.pulseAt
 }
 
 function dealDamage(n: number, at: Vector3, label?: string) {
@@ -317,21 +322,25 @@ function dealDamage(n: number, at: Vector3, label?: string) {
   const dealt = before - G.bossHp
   G.lastBossDamageAt = G.now
   B.recoil = 1
+  if (n >= 25) {
+    B.stagger = 1
+    sfx('roar', 0.8, 1.25)
+    setClip('hit')
+  }
   sfx('impact', 1, n >= 25 ? 0.8 : 1)
   flash(at, 3.5, M.vCoreHot, 0.3)
-  burst(at, 10, M.vHorn, 7, 0.4, 6)
+  burst(at, 12, M.vHorn, 7, 0.4, 6)
+  burst(at, 6, M.crystalGold, 9, 0.25, 7, 0.8)
   popup(v(at.x, at.y + 1.5, at.z), label ? `${label} -${dealt}` : `-${dealt}`, Color4.fromHexString(n >= 25 ? '#FFE066' : '#FFFFFF'), n >= 25 ? 6 : 4.5)
-  if (Math.random() < 0.35 && B.state !== 'exhausted') sfx('roar', 0.6, 1.2)
   if (G.bossHp <= floor && dealt > 0) {
-    if (G.phase === 1) startTransition(2)
-    else if (G.phase === 2) startTransition(3)
-    else if (G.phase === 3 && floor > 0) startPulse()
+    if (G.phase === 1) startTransition()
+    else if (floor > 0) startPulse()
   }
   if (G.bossHp <= 0) startDying()
 }
 
 export function bossTakeHit(h: Hit) {
-  if (h.kind === 'fragment' || h.kind === 'seed') markFormUsed(h.kind === 'seed' ? 'bloom' : 'titan')
+  if (h.kind === 'fragment') markFormUsed('titan')
   if (B.state === 'hidden' || B.state === 'intro' || B.state === 'transition' || B.state === 'dying' || B.state === 'gone') {
     clank(h.pos, 'NO EFFECT')
     return
@@ -346,7 +355,6 @@ export function bossTakeHit(h: Hit) {
     return
   }
   if (B.state === 'exhausted') {
-    G.bossHp = Math.max(0, G.bossHp)
     dealDamage(999, bossCorePos(), 'FINISH')
     return
   }
@@ -355,7 +363,6 @@ export function bossTakeHit(h: Hit) {
     pip("He's drinking the hit! Wait for the sphere and SEND IT BACK!", 3, 2.5)
     return
   }
-  // phase 1 armour
   if (G.phase === 1 && !G.coreExposed) {
     if (h.kind === 'smash') return
     let i = h.target === 'plateL' ? 0 : h.target === 'plateR' ? 1 : B.plates[0] > 0 ? 0 : 1
@@ -363,59 +370,31 @@ export function bossTakeHit(h: Hit) {
     B.plates[i] = Math.max(0, B.plates[i] - h.armour)
     G.armour = B.plates[0] + B.plates[1]
     const at = pivotToWorld(v(i === 0 ? -0.75 : 0.75, 0.6, 7.3))
-    B.recoil = 0.6
+    B.recoil = 0.8
+    G.lastBossDamageAt = G.now
     if (B.plates[i] <= 0) {
       setVisible(R.plates[i], false)
       setVisible(R.plateTrim[i], false)
       sfx('armour_break')
-      burst(at, 14, M.vArmour, 8, 0.5, 7)
+      burst(at, 16, M.vArmour, 9, 0.5, 8)
+      burst(at, 6, M.vArmourTrim, 7, 0.3, 6)
       flash(at, 4, M.white, 0.3)
       popup(v(at.x, at.y + 1.6, at.z), 'ARMOUR BROKEN!', Color4.fromHexString('#FFC94A'), 5)
+      B.stagger = 0.8
     } else {
       sfx('armour_crack')
-      burst(at, 6, M.vArmour, 5, 0.3, 5)
+      burst(at, 7, M.vArmour, 5, 0.3, 5)
       popup(v(at.x, at.y + 1.6, at.z), 'CRACK!', Color4.fromHexString('#FFC94A'), 4.5)
       applyMat(R.plates[i], M.vBodyDark)
     }
-    G.lastBossDamageAt = G.now
     if (B.plates[0] <= 0 && B.plates[1] <= 0) {
       G.coreExposed = true
       sfx('roar', 1, 0.9)
-      B.recoil = 1.4
+      B.stagger = 1.3
       pip('His heart is exposed! Hit that glowing core with everything!', 3, 3.5)
-      banner('CORE EXPOSED', 'Throw fragments or smash it up close', 2.2)
-    } else if (B.plates[i] > 0) {
-      pip('It cracked! Hit that plate again!', 1, 2.5)
-    } else {
-      pip('One plate down! Break the other one!', 2, 2.8)
-    }
-    return
-  }
-  // phase 2 shield
-  if (B.shieldUp) {
-    if (h.kind === 'smash') return
-    B.shieldHits += h.kind === 'reflect' ? 2 : Math.max(1, h.armour)
-    G.shieldHits = B.shieldHits
-    const at = pivotToWorld(v(0, 1.2, 5.6))
-    if (B.shieldHits >= 2) {
-      B.shieldUp = false
-      G.shieldUp = false
-      G.coreExposed = true
-      setVisible(R.shield, false)
-      sfx('shield_break')
-      flash(at, 10, M.vShield, 0.45)
-      burst(at, 18, M.vHorn, 10, 0.4, 7)
-      B.recoil = 1.5
-      banner('SHIELD SHATTERED', 'Strike his core!', 2.2)
-      pip('The shield is gone! Pound his core!', 3, 3)
-      if (h.kind === 'reflect') dealDamage(10, bossCorePos())
-    } else {
-      sfx('armour_crack', 1, 0.8)
-      flash(h.pos, 3, M.vShield, 0.3)
-      popup(v(h.pos.x, h.pos.y + 1.2, h.pos.z), 'SHIELD CRACKED', Color4.fromHexString('#D9A0FF'), 4.5)
-      pip('One more hit and that shield breaks!', 2, 2.5)
-    }
-    G.lastBossDamageAt = G.now
+      banner('CORE EXPOSED', 'Throw fragments — or smash it up close', 2.2)
+    } else if (B.plates[i] > 0) pip('It cracked! Hit that plate again!', 1, 2.5)
+    else pip('One plate down! Break the other one!', 2, 2.8)
     return
   }
   dealDamage(h.dmg, h.target === 'body' ? bossCorePos() : h.pos)
@@ -430,16 +409,10 @@ function clank(at: Vector3, text: string) {
 export function bossSmash(playerPos: Vector3): boolean {
   if (!bossVisible()) return false
   const core = bossCorePos()
-  const d = hdist(playerPos, core)
-  if (d > 6.5 * B.scale) return false
+  if (hdist(playerPos, core) > 5.5 * B.scale) return false
   if (G.phase === 1 && !G.coreExposed) {
     clank(core, 'TOO THICK!')
     pip('Fists bounce off his armour! Throw fragments at the plates!', 2, 3)
-    return true
-  }
-  if (B.shieldUp) {
-    clank(core, 'SHIELDED')
-    pip('The shield stops fists — reflect his cannon or throw things!', 2, 3)
     return true
   }
   bossTakeHit({ kind: 'smash', dmg: CFG.dmgSmash, armour: 0, target: 'core', pos: core, enhanced: false })
@@ -448,97 +421,92 @@ export function bossSmash(playerPos: Vector3): boolean {
 
 // ---------------------------------------------------------------- scheduler
 
-function phaseSpeed() {
-  return G.phase === 1 ? 1 : G.phase === 2 ? 0.95 : 0.8
-}
-
 function chooseAttack(): Attack {
   const pt = Transform.getOrNull(engine.PlayerEntity)
   const pd = pt ? hdist(pt.position, B.pos) : 20
   if (G.phase === 1) {
     if (B.firstAttack) return 'slam'
-    const pool: Attack[] = ['slam', 'charge', 'tail']
-    let options = pool.filter((a) => a !== B.last)
-    if (pd > 13) options = options.filter((a) => a !== 'tail')
-    if (pd < 7) options = options.filter((a) => a !== 'charge')
-    return options.length ? pick(options) : 'slam'
+    if (pd < 7) return 'slam'
+    return B.last === 'slam' ? 'charge' : Math.random() < 0.55 ? 'slam' : 'charge'
   }
-  if (G.phase === 2) {
-    if (B.shieldUp && (B.attacksDone === 0 || B.sinceCannon >= 2)) return 'cannon'
-    if (B.attacksDone === 1) return 'breath'
-    let options: Attack[] = ['cannon', 'barrage', 'breath', 'slam', 'charge', 'tail'].filter((a) => a !== B.last) as Attack[]
-    if (pd > 13) options = options.filter((a) => a !== 'tail')
-    if (pd < 7) options = options.filter((a) => a !== 'charge')
-    return pick(options)
-  }
-  let options: Attack[] = ['cannon', 'barrage', 'breath', 'slam', 'charge', 'tail', 'barrage', 'slam'].filter((a) => a !== B.last) as Attack[]
-  if (pd > 13) options = options.filter((a) => a !== 'tail')
+  if (B.attacksDone === 0) return 'cannon'
+  if (B.attacksDone === 1) return 'breath'
+  if (B.sinceCannon >= 2) return 'cannon'
+  let options: Attack[] = (['cannon', 'breath', 'slam', 'charge'] as Attack[]).filter((a) => a !== B.last)
   if (pd < 7) options = options.filter((a) => a !== 'charge')
   return pick(options)
+}
+
+function showCracks(at: Vector3, r: number, progress: number) {
+  for (let i = 0; i < cracks.length; i++) {
+    const a = (i / cracks.length) * 360 + 11
+    const rad = (a * Math.PI) / 180
+    const len = r * (0.3 + 0.7 * progress)
+    const t = Transform.getMutable(cracks[i])
+    t.position = v(at.x + Math.sin(rad) * len * 0.5, groundHeight(at.x, at.z) + 0.09, at.z + Math.cos(rad) * len * 0.5)
+    t.rotation = Quaternion.fromEulerDegrees(0, a, 0)
+    t.scale = v(0.22, 0.04, len)
+    setVisible(cracks[i], true)
+  }
+}
+function hideCracks() {
+  for (const c of cracks) setVisible(c, false)
 }
 
 function beginAttack(a: Attack) {
   B.attack = a
   B.sub = 'warn'
-  let warn = TIMING[a].warn * phaseSpeed() * G.assist
+  let warn = TIMING[a].warn * (G.phase === 2 ? 0.9 : 1) * G.assist
   if (B.firstAttack) warn *= 2
   B.t = warn
   B.firstAttack = false
-  B.shotsFired = 0
   B.ringHit = false
+  B.lastFx = 0
   const pt = Transform.getOrNull(engine.PlayerEntity)
-  const pp = pt ? pt.position : v(32, 0, 20)
+  const pp = pt ? pt.position : v(16, 0, 10)
   switch (a) {
     case 'slam': {
-      B.pitchTarget = -36
-      B.headPitchTarget = -15
+      B.pitchTarget = -38
+      B.headPitchTarget = -18
+      B.jawTarget = 25
       B.slamAt = frontPoint(7.5)
-      showTelegraph(B.slamAt, 8 * B.scale)
-      sfx('warn', 0.7)
-      sfx('roar', 0.8, 1)
-      if (G.phase === 1 && B.attacksDone < 2) pip('He is rearing up! Get out of the red — or JUMP the shockwave!', 2, 3)
+      showTelegraph(B.slamAt, 7.5 * B.scale)
+      sfx('roar', 0.9, 1)
+      sfx('warn', 0.6)
+      setClip('slam')
+      if (B.attacksDone < 2) pip('EARTHSHATTER! Get out of the red — or JUMP the shockwave!', 2, 3)
       break
     }
     case 'charge': {
       const dir = Vector3.normalize(v(pp.x - B.pos.x, 0, pp.z - B.pos.z))
-      const dist = hdist(pp, B.pos) + 8
+      const dist = hdist(pp, B.pos) + 7
       let end = v(B.pos.x + dir.x * dist, 0, B.pos.z + dir.z * dist)
-      end = v(clamp(end.x, 11, 53), 0, clamp(end.z, 23, 52))
+      end = v(clamp(end.x, LANE.minX, LANE.maxX), 0, clamp(end.z, LANE.minZ, LANE.maxZ))
       B.charge = { from: v(B.pos.x, 0, B.pos.z), to: end, hit: false }
       B.yaw = yawTo(B.pos, end)
       showLane(B.pos, end)
-      B.pitchTarget = 6
-      B.headPitchTarget = 12
-      sfx('roar', 0.9, 1.1)
-      sfx('warn', 0.6, 0.9)
-      pip("He's about to charge! Dodge sideways!", 2, 2.4)
-      break
-    }
-    case 'tail': {
-      showTelegraph(B.pos, 11 * B.scale)
-      B.tailLift = 1
-      sfx('warn', 0.6, 1.1)
-      pip('Tail sweep! Get away from him!', 1, 2.2)
-      break
-    }
-    case 'barrage': {
-      for (const h of R.hornParts) applyMat(h, M.vHornHot)
-      sfx('warn', 0.6, 1.3)
-      pip('Small crystals incoming — Volt absorbs them for energy!', 1, 2.6)
+      B.pitchTarget = 10
+      B.headPitchTarget = 16
+      sfx('roar', 1, 1.1)
+      setClip('roar')
+      pip('RAMPAGE! He is locking on — dodge sideways out of the lane!', 2, 2.6)
       break
     }
     case 'cannon': {
-      B.jawTarget = 32
-      B.headPitchTarget = -8
+      B.jawTarget = 34
+      B.headPitchTarget = -10
+      B.pitchTarget = -8
       sfx('pulse_charge', 0.8, 1.3)
-      pip(G.form === 'volt' ? 'Big one! Raise your field right as it hits you!' : "He's charging something big! Switch to Volt (F) and send it back!", 3, 3)
+      setClip('roar')
+      pip(G.form === 'volt' ? 'Cannon! Raise your field right as it reaches you to send it back!' : "He's charging his cannon! Press F for Volt and send it back!", 3, 3)
       break
     }
     case 'breath': {
-      B.jawTarget = 25
-      B.headPitchTarget = 10
-      sfx('breath', 0.5, 0.8)
-      pip('Corruption breath! Move — or purify it with Bloom!', 2, 2.8)
+      B.jawTarget = 28
+      B.headPitchTarget = -20
+      sfx('breath', 0.6, 0.7)
+      setClip('roar')
+      pip('Corruption Breath! Move — or purify it with a Volt discharge!', 2, 2.8)
       break
     }
   }
@@ -548,56 +516,52 @@ function actAttack(a: Attack) {
   B.sub = 'act'
   B.t = TIMING[a].act
   const pt = Transform.getOrNull(engine.PlayerEntity)
-  const pp = pt ? pt.position : v(32, 0, 20)
+  const pp = pt ? pt.position : v(16, 0, 10)
   switch (a) {
     case 'slam':
-      B.pitchTarget = 10
-      B.headPitchTarget = 20
+      B.pitchTarget = 12
+      B.headPitchTarget = 24
+      B.jawTarget = 0
       break
     case 'charge':
       hideLane()
       sfx('charge')
-      B.pitchTarget = 8
-      break
-    case 'tail':
-      hideTelegraph()
-      sfx('swoosh', 1, 0.8)
-      disc(B.pos, 2, 11 * B.scale, 0.8, M.shock, 0.12)
-      if (pt && hdist(pp, B.pos) < 11 * B.scale) hurtPlayer('tail', B.pos)
+      sfx('roar', 0.7, 1.3)
+      B.pitchTarget = 10
+      setClip('charge')
       break
     case 'breath': {
-      const head = mouthPos()
+      B.headPitchTarget = 14
       const dir = Vector3.normalize(v(pp.x - B.pos.x, 0, pp.z - B.pos.z))
-      corruptCone(v(B.pos.x, 0, B.pos.z), dir, 26, 22, 1.4)
-      corruptArea(pp, 4, 1.4)
-      for (let i = 0; i < 6; i++) flyInto(head, () => v(pp.x + rand(-3, 3), 0.3, pp.z + rand(-3, 3)), M.corrupt, 0.8 + i * 0.05, 0.6)
-      sfx('breath', 0.9)
+      corruptCone(v(B.pos.x, 0, B.pos.z), dir, 22, 24, 1.3)
+      corruptArea(pp, 3.5, 1.3)
+      sfx('breath', 1)
       break
     }
     case 'cannon':
       fireBossProjectile('big', mouthPos())
+      flash(mouthPos(), 3, M.projBig, 0.25)
       B.jawTarget = 10
+      B.recoil = 0.8
       B.sinceCannon = 0
-      break
-    case 'barrage':
       break
   }
 }
 
 function recoverAttack(a: Attack) {
   B.sub = 'recover'
-  const recScale = G.phase === 3 ? 0.75 : 1
-  B.t = TIMING[a].rec * recScale
+  B.t = TIMING[a].rec * (G.phase === 2 ? 0.8 : 1)
   B.pitchTarget = 8
   B.headPitchTarget = 18
   B.jawTarget = 0
-  B.tailLift = 0
   hideTelegraph()
   hideLane()
-  if (a === 'barrage') for (const h of R.hornParts) applyMat(h, M.vHorn)
+  hideCracks()
+  setClip('idle')
   if (a === 'charge') {
     B.stunned = true
     for (const s of R.stars) setVisible(s, true)
+    if (G.coreExposed) pip("He's dizzy — hit him NOW!", 1, 2)
   }
 }
 
@@ -610,7 +574,7 @@ function endAttack() {
   B.stunned = false
   for (const s of R.stars) setVisible(s, false)
   B.state = 'idle'
-  B.t = G.phase === 3 ? 0.35 : 0.7
+  B.t = G.phase === 2 ? 0.45 : 0.75
   B.pitchTarget = 0
   B.headPitchTarget = 0
 }
@@ -619,16 +583,48 @@ function updateAttack(dt: number) {
   const a = B.attack!
   B.t -= dt
   const pt = Transform.getOrNull(engine.PlayerEntity)
-  const pp = pt ? pt.position : v(32, 0, 20)
+  const pp = pt ? pt.position : v(16, 0, 10)
   if (B.sub === 'warn') {
+    const total = TIMING[a].warn
+    const progress = clamp(1 - B.t / total, 0, 1)
     if (a !== 'charge') faceToward(pp, dt, 90)
     if (a === 'slam') {
       B.slamAt = frontPoint(7.5)
-      showTelegraph(B.slamAt, 8 * B.scale)
+      showTelegraph(B.slamAt, 7.5 * B.scale)
+      showCracks(B.slamAt, 7.5 * B.scale, progress)
+      if (G.now - B.lastFx > 0.25) {
+        B.lastFx = G.now
+        burst(v(B.slamAt.x, 0.2, B.slamAt.z), 2, M.rock, 3, 0.3, 4, 0.6)
+      }
     }
-    if (a === 'tail') showTelegraph(B.pos, 11 * B.scale)
-    if (a === 'cannon') B.mouth = Math.min(1.7, B.mouth + dt * 1.2)
-    if (a === 'breath') B.mouth = Math.min(1.0, B.mouth + dt)
+    if (a === 'charge') {
+      // pawing the ground: one front leg scrapes back and kicks up dust
+      B.paw += dt * 9
+      if (G.now - B.lastFx > 0.35) {
+        B.lastFx = G.now
+        const feet = frontFeet()
+        burst(v(feet[0].x, 0.2, feet[0].z), 4, M.dust, 3, 0.35, 3, 0.8)
+        sfx('stomp', 0.6, 1.2)
+      }
+      updateChevrons(progress)
+    }
+    if (a === 'cannon') {
+      B.mouth = Math.min(1.8, B.mouth + dt * 1.1)
+      if (G.now - B.lastFx > 0.1) {
+        B.lastFx = G.now
+        const mp = mouthPos()
+        const ang = rand(0, Math.PI * 2)
+        flyInto(v(mp.x + Math.cos(ang) * 6, mp.y + rand(-3, 2), mp.z + Math.sin(ang) * 6), () => mouthPos(), M.projBig, 0.6, 0.3)
+      }
+    }
+    if (a === 'breath') {
+      B.mouth = Math.min(1.0, B.mouth + dt)
+      if (G.now - B.lastFx > 0.12) {
+        B.lastFx = G.now
+        const mp = mouthPos()
+        flyInto(v(mp.x + rand(-5, 5), 0.3, mp.z + rand(-5, 5)), () => mouthPos(), M.corruptWarn, 0.7, 0.35)
+      }
+    }
     if (B.t <= 0) actAttack(a)
     return
   }
@@ -637,74 +633,83 @@ function updateAttack(dt: number) {
       if (B.t <= TIMING.slam.act - 0.15 && !B.ringHit) {
         B.ringHit = true
         hideTelegraph()
+        hideCracks()
         const at = v(B.slamAt.x, groundHeight(B.slamAt.x, B.slamAt.z), B.slamAt.z)
         sfx('slam')
-        B.shake = 1
-        burst(v(at.x, at.y + 0.5, at.z), 16, M.rock, 9, 0.5, 8)
+        sfx('impact', 0.7, 0.6)
+        B.shake = 1.2
+        burst(v(at.x, at.y + 0.5, at.z), 18, M.rock, 10, 0.55, 9)
+        burst(v(at.x, at.y + 0.3, at.z), 8, M.dust, 7, 0.6, 3, 1)
         flash(v(at.x, at.y + 0.5, at.z), 6, M.shock, 0.3)
-        // direct hit
+        crater(at, 3.2, 4.5)
+        spikeRing(at, 2.5, 8, M.stoneDark, 1.8)
         if (pt && hdist(pp, at) < 4.5 * B.scale && !isAirborne()) hurtPlayer('slam', at)
         let ringDone = false
-        shockRing(at, 1, 19, 1.25, M.shock, 0.55, 0.9, (r) => {
+        let nextSpike = 5
+        shockRing(at, 1, 17, 1.2, M.shock, 0.55, 0.9, (r) => {
+          if (r > nextSpike) {
+            spikeRing(at, r, Math.floor(r * 1.4), M.rock, 1.2)
+            nextSpike += 4
+          }
           if (ringDone || !pt) return
           const p = Transform.get(engine.PlayerEntity).position
-          const d = hdist(p, at)
-          if (Math.abs(d - r) < 1.0 && !isAirborne() && p.y < groundHeight(p.x, p.z) + 0.8) {
+          if (Math.abs(hdist(p, at) - r) < 1.0 && !isAirborne() && p.y < groundHeight(p.x, p.z) + 0.8) {
             ringDone = true
             hurtPlayer('shockwave', at)
           }
         })
-        for (let i = 0; i < (G.phase === 1 ? 2 : 1); i++) {
+        for (let i = 0; i < 2; i++) {
           const ang = rand(0, Math.PI * 2)
           spawnFragment(Math.random() < 0.5 ? 'rock' : 'crystal', v(at.x + Math.cos(ang) * rand(4, 7), 0, at.z + Math.sin(ang) * rand(4, 7)), true)
         }
-        if (G.phase >= 2) corruptArea(at, G.phase === 3 ? 6 : 4, 1.8)
+        if (G.phase === 2) corruptArea(at, 4, 1.8)
         crushAround(at, 3)
       }
     } else if (a === 'charge') {
-      const speed = 22
       const to = B.charge.to
       const dx = to.x - B.pos.x
       const dz = to.z - B.pos.z
       const d = Math.hypot(dx, dz)
       B.walking = true
       if (d > 0.5) {
-        const step = Math.min(d, speed * dt)
+        const step = Math.min(d, 22 * dt)
         B.pos = v(B.pos.x + (dx / d) * step, 0, B.pos.z + (dz / d) * step)
         crushAround(frontPoint(5), 2.5)
         if (!B.charge.hit && pt && hdist(pp, frontPoint(3)) < 4 * B.scale && pp.y < groundHeight(pp.x, pp.z) + 3) {
           B.charge.hit = true
           hurtPlayer('charge', B.pos)
         }
-        if (G.now - B.lastFootstep > 0.18) {
+        if (G.now - B.lastFootstep > 0.16) {
           B.lastFootstep = G.now
           sfx('stomp', 0.8)
-          burst(v(B.pos.x, 0.3, B.pos.z), 3, M.path, 4, 0.3, 3, 0.8)
+          burst(v(B.pos.x, 0.3, B.pos.z), 4, M.dust, 5, 0.45, 3, 0.9)
         }
       } else B.t = 0
       if (B.t <= 0 || d <= 0.5) {
         B.walking = false
-        sfx('slam', 0.8, 1.2)
-        B.shake = 0.8
-        burst(frontPoint(6), 10, M.rock, 7, 0.4, 6)
-        spawnFragment('rock', frontPoint(7), true)
+        sfx('slam', 0.9, 1.2)
+        B.shake = 1
+        const fp = frontPoint(6)
+        burst(fp, 12, M.rock, 8, 0.45, 7)
+        shockRing(v(fp.x, 0, fp.z), 0.5, 5, 0.4, M.dust, 0.4, 0.6)
+        spikeRing(v(fp.x, 0, fp.z), 1.8, 6, M.rock, 1.3)
+        spawnFragment('rock', frontPoint(7.5), true)
         recoverAttack(a)
       }
       return
-    } else if (a === 'barrage') {
-      const interval = 0.3
-      const elapsed = TIMING.barrage.act - B.t
-      const count = G.phase === 3 ? 4 : 3
-      while (B.shotsFired < count && elapsed >= B.shotsFired * interval) {
-        const side = B.shotsFired % 2 === 0 ? -1 : 1
-        fireBossProjectile('small', headToWorld(v(side * 1.6, 3, 1)))
-        B.shotsFired++
+    } else if (a === 'breath') {
+      // a stream of corruption pours from the jaw onto the ground
+      if (G.now - B.lastFx > 0.06) {
+        B.lastFx = G.now
+        const mp = mouthPos()
+        const dir = forwardFromYaw(B.yaw)
+        const dist = rand(4, 20)
+        flyInto(mp, () => v(B.pos.x + dir.x * dist + rand(-3, 3), 0.2, B.pos.z + dir.z * dist + rand(-3, 3)), M.corrupt, 0.7, 0.5)
       }
     }
     if (B.t <= 0) recoverAttack(a)
     return
   }
-  // recover
   if (a === 'cannon' || a === 'breath') B.mouth = Math.max(0, B.mouth - dt * 2)
   if (B.t <= 0) endAttack()
 }
@@ -712,16 +717,16 @@ function updateAttack(dt: number) {
 // ---------------------------------------------------------------- movement
 
 function faceToward(p: Vector3, dt: number, rate: number) {
-  const want = yawTo(B.pos, p)
-  const d = angleDiff(B.yaw, want)
+  const d = angleDiff(B.yaw, yawTo(B.pos, p))
   B.yaw += Math.max(-rate * dt, Math.min(rate * dt, d))
 }
 
 function pickWaypoint(): Vector3 {
   const pt = Transform.getOrNull(engine.PlayerEntity)
-  const pp = pt ? pt.position : v(32, 0, 20)
-  const candidates = WAYPOINTS.map((w, i) => ({ w, i })).filter((c) => c.i !== B.wpIndex && hdist(c.w, B.pos) > 6)
-  candidates.sort((a, b) => Math.abs(hdist(a.w, pp) - 15) - Math.abs(hdist(b.w, pp) - 15))
+  const pp = pt ? pt.position : v(16, 0, 10)
+  const candidates = WAYPOINTS.map((w, i) => ({ w, i })).filter((c) => c.i !== B.wpIndex && hdist(c.w, B.pos) > 5 && hdist(c.w, pp) > 7)
+  if (!candidates.length) return WAYPOINTS[0]
+  candidates.sort((a, b) => Math.abs(hdist(a.w, pp) - 13) - Math.abs(hdist(b.w, pp) - 13))
   const c = candidates[Math.floor(Math.random() * Math.min(2, candidates.length))]
   B.wpIndex = c.i
   return c.w
@@ -731,133 +736,101 @@ function updateMove(dt: number) {
   const dx = B.moveTo.x - B.pos.x
   const dz = B.moveTo.z - B.pos.z
   const d = Math.hypot(dx, dz)
-  const speed = G.phase === 3 ? 8 : 6
   faceToward(B.moveTo, dt, 140)
+  setClip('walk')
   if (d < 0.6) {
     B.walking = false
     B.state = 'idle'
     B.t = 0.4
     B.attacksSinceMove = 0
+    setClip('idle')
     return
   }
   B.walking = true
-  const step = Math.min(d, speed * dt)
+  const step = Math.min(d, (G.phase === 2 ? 7 : 6) * dt)
   B.pos = v(B.pos.x + (dx / d) * step, 0, B.pos.z + (dz / d) * step)
   crushAround(frontPoint(4.5), 1.5)
 }
 
-// ---------------------------------------------------------------- phases
+// ---------------------------------------------------------------- phase II transformation
 
-function startTransition(to: number) {
+function startTransition() {
   clearBossProjectiles()
   hideTelegraph()
   hideLane()
+  hideCracks()
   B.attack = null
   B.walking = false
   B.state = 'transition'
-  B.transitionTo = to
   B.t = 0
-  B.pulseStage = 0
+  B.stage = 0
   for (const s of R.stars) setVisible(s, false)
-  for (const h of R.hornParts) applyMat(h, M.vHorn)
 }
 
 function updateTransition(dt: number) {
   B.t += dt
   const core = () => bossCorePos()
-  if (B.transitionTo === 2) {
-    // WORLD CONSUMPTION — rocks fly into him, horns grow, a shield forms
-    if (B.pulseStage === 0) {
-      B.pulseStage = 1
-      sfx('roar_big')
-      B.pitchTarget = -30
-      B.headPitchTarget = -25
-      B.jawTarget = 30
-      B.shake = 0.6
-      banner('PHASE II — THE CONSUMPTION', 'Vorax devours the land to rebuild himself', 3)
-      music('phase2')
-      if (onPhase) onPhase(2)
-    }
-    if (B.pulseStage === 1 && B.t > 0.6) {
-      B.pulseStage = 2
-      for (let i = 0; i < 10; i++) {
-        const a = rand(0, Math.PI * 2)
-        const r = rand(8, 16)
-        flyInto(v(B.pos.x + Math.cos(a) * r, 0.5, B.pos.z + Math.sin(a) * r), core, i % 2 ? M.rock : M.crystalPink, rand(1.2, 1.9), rand(0.6, 1.1))
-      }
-      crushAround(B.pos, 9)
-    }
-    B.hornScale = Math.min(1.4, B.hornScale + dt * 0.25)
-    if (B.pulseStage === 2 && B.t > 2.2) {
-      B.pulseStage = 3
-      B.shieldUp = true
-      B.shieldHits = 0
-      G.shieldUp = true
-      G.shieldHits = 0
-      G.coreExposed = false
-      setVisible(R.shield, true)
-      sfx('shield_up')
-      flash(core(), 9, M.vShield, 0.5)
-      pip('A shield! Reflect his cannon with Volt — or hit it twice with fragments or Seed Bombs!', 3, 4.5)
-    }
-    if (B.t > 3.6) {
-      B.jawTarget = 0
-      B.pitchTarget = 0
-      B.headPitchTarget = 0
-      G.phase = 2
-      G.bossLabel = 'VORAX — THE DEVOURER'
-      B.attacksDone = 0
-      B.sinceCannon = 9
-      B.moveTo = pickWaypoint()
-      B.state = 'move'
-      setCorruptionRate(4)
-    }
-    return
-  }
-  // to phase 3 — collapse, absorb the corruption, rise as the Worldbreaker
-  if (B.pulseStage === 0) {
-    B.pulseStage = 1
+  if (B.stage === 0) {
+    B.stage = 1
     B.pitchTarget = 22
     B.headPitchTarget = 30
     sfx('roar', 1, 0.7)
     music(null)
     G.coreExposed = false
+    setClip('hit')
   }
-  if (B.pulseStage === 1 && B.t > 1.4) {
-    B.pulseStage = 2
-    absorbAll(core)
+  if (B.stage === 1 && B.t > 1.0) {
+    B.stage = 2
     sfx('pulse_charge', 0.9, 0.8)
-    banner('PHASE III — THE WORLDBREAKER', 'He absorbs the corruption into his body', 3.2)
-    if (onPhase) onPhase(3)
+    banner('PHASE II — THE WORLDBREAKER', 'Vorax devours the land and rebuilds himself', 3.2)
+    if (onPhase) onPhase(2)
+    for (let i = 0; i < 12; i++) {
+      const a = rand(0, Math.PI * 2)
+      const r = rand(7, 14)
+      flyInto(v(B.pos.x + Math.cos(a) * r, 0.5, B.pos.z + Math.sin(a) * r), core, i % 2 ? M.rock : M.crystalPink, rand(1.1, 1.8), rand(0.6, 1.1))
+    }
+    absorbAll(core)
+    crushAround(B.pos, 7)
   }
-  if (B.pulseStage === 2 && B.t > 2.6) {
-    B.pulseStage = 3
-    B.scaleTarget = 1.3
-    B.pitchTarget = -34
+  if (B.stage >= 2) B.hornScale = Math.min(1.45, B.hornScale + dt * 0.3)
+  if (B.stage === 2 && B.t > 2.4) {
+    B.stage = 3
+    B.scaleTarget = 1.2
+    B.pitchTarget = -36
     B.headPitchTarget = -30
-    B.jawTarget = 35
+    B.jawTarget = 36
     sfx('roar_big', 1, 0.85)
-    B.shake = 1.2
+    B.shake = 1.4
+    setClip('roar')
     for (const p of R.bodyParts) applyMat(p, M.vFinal)
-    for (const c of R.cracks) setVisible(c, true)
-    for (const s of R.spikes) setVisible(s, true)
+    if (!R.model1) {
+      for (const c of R.cracks) setVisible(c, true)
+      for (const s of R.spikes) setVisible(s, true)
+    }
+    if (R.model2) {
+      setVisible(R.model1!, false)
+      setVisible(R.model2, true)
+    }
     for (const e of R.eyes) applyMat(e, M.vEyeAngry)
     for (const h of R.hornParts) applyMat(h, M.vHornHot)
     flash(core(), 12, M.vCrack, 0.6)
-    music('phase3')
+    shockRing(v(B.pos.x, 0, B.pos.z), 2, 16, 1, M.trailViolet, 0.6, 1)
+    spikeRing(v(B.pos.x, 0, B.pos.z), 7, 12, M.vHorn, 2.2)
+    music('phase2')
   }
-  if (B.t > 4.4) {
+  if (B.t > 3.8) {
     B.pitchTarget = 0
     B.headPitchTarget = 0
     B.jawTarget = 0
-    G.phase = 3
+    G.phase = 2
     G.coreExposed = true
     G.bossLabel = 'VORAX — THE WORLDBREAKER'
     B.attacksDone = 0
-    B.state = 'idle'
-    B.t = 0.6
-    setCorruptionRate(2.2)
-    pip('He is HUGE! His core is open — hit it with everything we have!', 3, 3.5)
+    B.sinceCannon = 9
+    B.moveTo = pickWaypoint()
+    B.state = 'move'
+    setCorruptionRate(3)
+    pip('His core is open — but now he spits fire and corruption. Volt turns his own power against him!', 3, 4.5)
   }
 }
 
@@ -867,11 +840,12 @@ function startPulse() {
   clearBossProjectiles()
   hideTelegraph()
   hideLane()
+  hideCracks()
   B.attack = null
   B.walking = false
   B.state = 'pulse'
   B.t = 0
-  B.pulseStage = 0
+  B.stage = 0
   B.ultimateLaunched = false
   for (const s of R.stars) setVisible(s, false)
 }
@@ -880,39 +854,43 @@ function updatePulse(dt: number) {
   B.t += dt
   const pt = Transform.getOrNull(engine.PlayerEntity)
   if (pt) faceToward(pt.position, dt, 60)
-  if (B.pulseStage === 0) {
-    B.pulseStage = 1
+  if (B.stage === 0) {
+    B.stage = 1
     music('pulse')
     sfx('roar_big')
+    setClip('roar')
     B.pitchTarget = -48
     B.headPitchTarget = -35
     B.jawTarget = 38
     banner('EXTINCTION PULSE', 'Reflect it with Volt — or dodge and strike his heart', 3.2)
     pip('MOKI! SEND IT BACK! Become Volt and parry as it reaches you!', 4, 4.5)
     applyMat(R.core, M.vCoreHot)
+    flareCrystals(true)
     G.pulseCountdown = 4
   }
-  if (B.pulseStage === 1) {
+  if (B.stage === 1) {
     G.pulseCountdown = Math.max(0, 4 - B.t)
     B.mouth = Math.min(3, B.mouth + dt * 0.8)
-    B.shake = 0.3
-    if (Math.random() < dt * 8) {
+    B.shake = 0.35
+    if (Math.random() < dt * 10) {
       const a = rand(0, Math.PI * 2)
-      const r = rand(10, 18)
-      flyInto(v(B.pos.x + Math.cos(a) * r, rand(0.5, 3), B.pos.z + Math.sin(a) * r), () => mouthPos(), M.crystalPink, 1.1, 0.4)
+      const r = rand(8, 15)
+      flyInto(v(B.pos.x + Math.cos(a) * r, rand(0.5, 3), B.pos.z + Math.sin(a) * r), () => mouthPos(), Math.random() < 0.5 ? M.crystalPink : M.crystalCyan, 1.1, 0.4)
     }
+    if (Math.random() < dt * 2) disc(v(B.pos.x, 0, B.pos.z), 2, 14, 0.8, M.trailViolet, 0.1)
     if (B.t >= 4) {
-      B.pulseStage = 2
+      B.stage = 2
       B.ultimateLaunched = true
       fireBossProjectile('ultimate', mouthPos())
+      flareCrystals(false)
       B.mouth = 0
       B.jawTarget = 10
       B.pitchTarget = -20
+      B.recoil = 1.2
       sfx('roar', 1, 0.8)
     }
   }
-  // stage 2: waiting for the sphere — handled by the reflect (death) or miss handler
-  if (B.pulseStage === 2 && B.t > 14 && !hasLiveUltimate()) enterExhausted()
+  if (B.stage === 2 && B.t > 14 && !hasLiveUltimate()) enterExhausted()
 }
 
 function enterExhausted() {
@@ -937,7 +915,7 @@ function updateExhausted(dt: number) {
     pip('He recovered! He is charging it again — get ready!', 4, 3)
     B.state = 'pulse'
     B.t = 0
-    B.pulseStage = 0
+    B.stage = 0
   }
 }
 
@@ -948,9 +926,11 @@ function startDying() {
   clearBossProjectiles()
   hideTelegraph()
   hideLane()
+  hideCracks()
+  flareCrystals(false)
   B.state = 'dying'
   B.t = 0
-  B.dyingStage = 0
+  B.stage = 0
   G.bossHp = 0
   G.coreExposed = false
   G.pulseCountdown = 0
@@ -960,17 +940,18 @@ function startDying() {
 
 function updateDying(dt: number) {
   B.t += dt
-  if (B.dyingStage === 0) {
-    B.dyingStage = 1
+  if (B.stage === 0) {
+    B.stage = 1
     music(null)
+    setClip('death')
     B.pitchTarget = 5
     B.headPitchTarget = 40
     B.jawTarget = 0
     applyMat(R.core, M.vCoreHot)
     for (const e of R.eyes) applyMat(e, M.white)
   }
-  if (B.dyingStage === 1 && B.t > 1.2) {
-    B.dyingStage = 2
+  if (B.stage === 1 && B.t > 1.2) {
+    B.stage = 2
     for (const c of R.cracks) {
       setVisible(c, true)
       applyMat(c, M.white)
@@ -978,36 +959,32 @@ function updateDying(dt: number) {
     sfx('armour_crack', 1, 0.6)
   }
   B.shake = Math.min(1.5, B.t * 0.35)
-  if (B.dyingStage === 2 && B.t > 2.6) {
-    B.dyingStage = 3
+  if (B.stage === 2 && B.t > 2.6) {
+    B.stage = 3
     sfx('armour_break', 1, 0.7)
     for (const o of R.orbit) setVisible(o, false)
     for (let i = 0; i < 8; i++) burst(pivotToWorld(v(rand(-2, 2), rand(0, 3), rand(0, 6))), 2, M.vArmour, 2, 0.6, 3, 2.5)
   }
-  if (B.dyingStage === 3 && B.t > 3.8) {
-    B.dyingStage = 4
+  if (B.stage === 3 && B.t > 3.8) {
+    B.stage = 4
     for (const h of R.horns) setVisible(h, false)
     for (const h of R.hornParts) setVisible(h, false)
     burst(headToWorld(v(0, 2, 0.5)), 14, M.vHornHot, 7, 0.4, 6, 1.6)
     sfx('shatter', 1, 0.7)
   }
-  if (B.dyingStage === 4 && B.t > 5) {
-    B.dyingStage = 5
+  if (B.stage === 4 && B.t > 5) {
+    B.stage = 5
     const c = bossCorePos()
     sfx('explosion', 1, 0.8)
     G.flashWhite = 0.9
-    flash(c, 26, M.white, 1.1)
-    for (const m of [M.crystalCyan, M.crystalPink, M.crystalGold, M.petalPink, M.bloom, M.vHorn]) burst(c, 8, m, 14, 0.5, 12, 2.2)
-    shockRing(v(B.pos.x, 0.1, B.pos.z), 2, 48, 2.4, M.bloomRing, 0.8, 1.2)
-    hideRig()
+    flash(c, 22, M.white, 1.1)
+    for (const m of [M.crystalCyan, M.crystalPink, M.crystalGold, M.petalPink, M.bloom, M.vHorn]) burst(c, 8, m, 13, 0.5, 12, 2.2)
+    shockRing(v(B.pos.x, 0.1, B.pos.z), 2, 34, 2.2, M.bloomRing, 0.8, 1.2)
+    B.y = -40
+    Transform.getMutable(R.root).position = v(B.pos.x, -40, B.pos.z)
     B.state = 'gone'
     if (onRestore) onRestore()
   }
-}
-
-function hideRig() {
-  B.y = -40
-  Transform.getMutable(R.root).position = v(B.pos.x, -40, B.pos.z)
 }
 
 // ---------------------------------------------------------------- public flow
@@ -1017,70 +994,72 @@ export function bossBeginIntro(skip: boolean) {
   B.state = 'intro'
   B.t = skip ? 1.6 : 0
   B.y = skip ? 0 : -12
-  B.yaw = yawTo(INTRO_POS, v(32, 0, 10))
+  B.yaw = yawTo(INTRO_POS, v(16, 0, 6))
 }
 
 export function resetBoss() {
-  B.state = 'hidden'
-  B.pos = v(INTRO_POS.x, 0, INTRO_POS.z)
-  B.y = -14
-  B.yaw = 200
-  B.scale = 1
-  B.scaleTarget = 1
-  B.pitch = 0
-  B.pitchTarget = 0
-  B.headPitch = 0
-  B.headPitchTarget = 0
-  B.jaw = 0
-  B.jawTarget = 0
-  B.mouth = 0
-  B.hornScale = 1
-  B.plates = [2, 2]
-  B.shieldUp = false
-  B.shieldHits = 0
-  B.attack = null
-  B.last = null
-  B.attacksDone = 0
-  B.attacksSinceMove = 0
-  B.sinceCannon = 0
-  B.firstAttack = true
-  B.recoil = 0
-  B.shake = 0
-  B.spin = 0
-  B.walking = false
-  B.stunned = false
-  B.tailLift = 0
+  Object.assign(B, {
+    state: 'hidden',
+    pos: v(INTRO_POS.x, 0, INTRO_POS.z),
+    y: -14,
+    yaw: 180,
+    scale: 1,
+    scaleTarget: 1,
+    pitch: 0,
+    pitchTarget: 0,
+    headPitch: 0,
+    headPitchTarget: 0,
+    jaw: 0,
+    jawTarget: 0,
+    mouth: 0,
+    hornScale: 1,
+    plates: [2, 2],
+    attack: null,
+    last: null,
+    attacksDone: 0,
+    attacksSinceMove: 0,
+    sinceCannon: 0,
+    firstAttack: true,
+    recoil: 0,
+    stagger: 0,
+    shake: 0,
+    walking: false,
+    stunned: false,
+    tailLift: 0,
+    clip: ''
+  })
   G.phase = 1
   G.bossHp = CFG.bossMaxHp
   G.armour = 4
-  G.shieldUp = false
-  G.shieldHits = 0
   G.coreExposed = false
   G.pulseCountdown = 0
-  G.bossLabel = 'VORAX — THE GUARDIAN'
+  G.bossLabel = 'VORAX — THE WORLD DEVOURER'
   for (const p of R.bodyParts) applyMat(p, M.vBody)
   for (let i = 0; i < 2; i++) {
     setVisible(R.plates[i], true)
     setVisible(R.plateTrim[i], true)
     applyMat(R.plates[i], M.vArmour)
   }
-  setVisible(R.shield, false)
   for (const c of R.cracks) {
     setVisible(c, false)
     applyMat(c, M.vCrack)
   }
   for (const s of R.spikes) setVisible(s, false)
   for (const s of R.stars) setVisible(s, false)
+  const showPrims = !R.model1
   for (const h of R.horns) setVisible(h, true)
   for (const h of R.hornParts) {
-    setVisible(h, true)
+    setVisible(h, showPrims)
     applyMat(h, M.vHorn)
   }
+  if (R.model1) setVisible(R.model1, true)
+  if (R.model2) setVisible(R.model2, false)
   for (const o of R.orbit) setVisible(o, true)
   for (const e of R.eyes) applyMat(e, M.vEye)
   applyMat(R.core, M.vCore)
   hideTelegraph()
   hideLane()
+  hideCracks()
   setCorruptionRate(0)
   Transform.getMutable(R.root).position = v(B.pos.x, B.y, B.pos.z)
 }
@@ -1090,10 +1069,11 @@ function updateIntro(dt: number) {
   if (B.t < 2.2) {
     B.y = Math.min(0, -12 + (B.t / 2.2) * 12)
     B.shake = 0.6
-    if (Math.random() < dt * 10) burst(v(B.pos.x + rand(-5, 5), 0.3, B.pos.z + rand(-5, 5)), 2, M.rock, 6, 0.5, 8)
+    if (Math.random() < dt * 12) burst(v(B.pos.x + rand(-5, 5), 0.3, B.pos.z + rand(-5, 5)), 2, M.rock, 6, 0.5, 8)
     if (B.t < dt * 1.5) {
       sfx('roar_big')
       sfx('slam', 0.8, 0.7)
+      setClip('roar')
     }
     return
   }
@@ -1111,12 +1091,14 @@ function updateIntro(dt: number) {
     B.shake = 1
     crushAround(PILLAR_POS, 1.5)
     shockRing(v(PILLAR_POS.x, 0, PILLAR_POS.z), 1, 8, 0.6, M.shock, 0.4, 0.6)
+    spikeRing(v(PILLAR_POS.x, 0, PILLAR_POS.z), 2.5, 7, M.ruinDark, 1.4)
   }
   if (B.t > 3.8) {
     B.pitchTarget = 0
     B.headPitchTarget = 0
     B.state = 'idle'
     B.t = 0.6
+    setClip('idle')
   }
 }
 
@@ -1124,7 +1106,6 @@ export function bossSystem(dt: number) {
   if (!R) return
   if (B.state === 'hidden' || B.state === 'gone') return
   const pt = Transform.getOrNull(engine.PlayerEntity)
-
   if (G.mode === 'fight' || B.state === 'dying') {
     switch (B.state) {
       case 'intro':
@@ -1134,7 +1115,7 @@ export function bossSystem(dt: number) {
         if (pt) faceToward(pt.position, dt, 120)
         B.t -= dt
         if (B.t <= 0) {
-          if (B.attacksSinceMove >= (G.phase === 3 ? 2 : 3)) {
+          if (B.attacksSinceMove >= 2) {
             B.moveTo = pickWaypoint()
             B.state = 'move'
             sfx('roar', 0.5, 1.15)
@@ -1177,67 +1158,49 @@ function animate(dt: number) {
   B.jaw = smooth(B.jaw, B.jawTarget, 8, dt)
   B.scale = smooth(B.scale, B.scaleTarget, 2, dt)
   B.recoil = Math.max(0, B.recoil - dt * 3)
+  B.stagger = Math.max(0, B.stagger - dt * 1.6)
   B.shake = Math.max(0, B.shake - dt * 1.5)
-
-  // tail spin for the sweep
-  if (B.attack === 'tail' && B.sub === 'act') {
-    const k = 1 - B.t / TIMING.tail.act
-    B.spin = k * 360
-  } else B.spin = smooth(B.spin, 0, 30, dt)
-
-  // breathing / idle motion
   const breathe = Math.sin(G.now * 1.6) * 1.5
   if (B.walking) B.legPhase += dt * (B.attack === 'charge' ? 14 : 7)
   const legSwing = B.walking ? Math.sin(B.legPhase) * 22 : 0
-  if (B.walking && B.attack !== 'charge') {
-    if (Math.sin(B.legPhase) * Math.sin(B.legPhase - dt * 7) < 0) {
-      sfx('stomp', 0.7, rand(0.9, 1.1))
-      burst(frontPoint(4), 2, M.path, 3, 0.3, 2, 0.6)
-    }
+  if (B.walking && B.attack !== 'charge' && Math.sin(B.legPhase) * Math.sin(B.legPhase - dt * 7) < 0) {
+    sfx('stomp', 0.7, rand(0.9, 1.1))
+    burst(frontPoint(4), 3, M.dust, 3, 0.35, 2, 0.6)
   }
-
+  const pawing = B.attack === 'charge' && B.sub === 'warn' ? Math.sin(B.paw) * 28 : 0
   const root = Transform.getMutable(R.root)
   root.position = rootPos()
   root.rotation = yawQ()
   root.scale = v(B.scale, B.scale, B.scale)
-  Transform.getMutable(R.pivot).rotation = Quaternion.fromEulerDegrees(B.pitch + B.recoil * -8 + breathe * 0.4, 0, 0)
-  Transform.getMutable(R.head).rotation = Quaternion.fromEulerDegrees(B.headPitch + breathe, Math.sin(G.now * 0.7) * 6, 0)
-  Transform.getMutable(R.jaw).rotation = Quaternion.fromEulerDegrees(B.jaw, 0, 0)
-  Transform.getMutable(R.frontLegs[0]).rotation = Quaternion.fromEulerDegrees(legSwing - B.pitch * 0.6, 0, 0)
+  Transform.getMutable(R.pivot).rotation = Quaternion.fromEulerDegrees(B.pitch + B.recoil * -8 + B.stagger * 12 + breathe * 0.4, 0, Math.sin(G.now * 30) * B.stagger * 3)
+  Transform.getMutable(R.head).rotation = Quaternion.fromEulerDegrees(B.headPitch + breathe - B.stagger * 15, Math.sin(G.now * 0.7) * 6, 0)
+  Transform.getMutable(R.jaw).rotation = Quaternion.fromEulerDegrees(B.jaw + B.stagger * 20, 0, 0)
+  Transform.getMutable(R.frontLegs[0]).rotation = Quaternion.fromEulerDegrees(legSwing - B.pitch * 0.6 + pawing, 0, 0)
   Transform.getMutable(R.frontLegs[1]).rotation = Quaternion.fromEulerDegrees(-legSwing - B.pitch * 0.6, 0, 0)
   Transform.getMutable(R.backLegs[0]).rotation = Quaternion.fromEulerDegrees(-legSwing * 0.8, 0, 0)
   Transform.getMutable(R.backLegs[1]).rotation = Quaternion.fromEulerDegrees(legSwing * 0.8, 0, 0)
+  const lash = B.attack === 'charge' && B.sub === 'warn' ? 20 : B.state === 'pulse' ? 14 : 9
   for (let i = 0; i < R.tail.length; i++) {
-    const sway = Math.sin(G.now * 1.8 - i * 0.6) * (B.attack === 'tail' && B.sub === 'act' ? 4 : 9)
-    const lift = B.tailLift * 8 - 4
-    Transform.getMutable(R.tail[i]).rotation = Quaternion.fromEulerDegrees(i === 0 ? -lift - 10 : lift * 0.4, sway, 0)
+    const sway = Math.sin(G.now * (lash > 9 ? 5 : 1.8) - i * 0.6) * lash
+    Transform.getMutable(R.tail[i]).rotation = Quaternion.fromEulerDegrees(i === 0 ? -6 : -1.5, sway, 0)
   }
   const m = Math.max(0.001, B.mouth)
   Transform.getMutable(R.mouthGlow).scale = v(m, m, m)
   for (const h of R.horns) Transform.getMutable(h).scale = v(B.hornScale, B.hornScale, B.hornScale)
-  // orbiting fragments
   for (let i = 0; i < R.orbit.length; i++) {
     const a = G.now * 0.9 + (i * Math.PI * 2) / R.orbit.length
     const tr = Transform.getMutable(R.orbit[i])
     tr.position = v(Math.cos(a) * 4.2, 3.2 + Math.sin(G.now * 2 + i) * 0.5, 3 + Math.sin(a) * 4.2)
     tr.rotation = Quaternion.fromEulerDegrees(G.now * 40 + i * 30, G.now * 60, 0)
   }
-  // core pulse
   const cs = 2.2 * (1 + Math.sin(G.now * (G.coreExposed ? 8 : 3)) * (G.coreExposed ? 0.12 : 0.05))
   Transform.getMutable(R.core).scale = v(cs, cs, cs)
-  // shield shimmer
-  if (B.shieldUp) {
-    const s = 9.4 * (1 + Math.sin(G.now * 4) * 0.02)
-    Transform.getMutable(R.shield).scale = v(s, s, s)
-  }
-  // dizzy stars
   if (B.stunned || B.state === 'exhausted') {
     for (let i = 0; i < R.stars.length; i++) {
       const a = G.now * 4 + (i * Math.PI * 2) / 3
       Transform.getMutable(R.stars[i]).position = v(Math.cos(a) * 1.6, 2.4, 1 + Math.sin(a) * 1.6)
     }
   }
-  // telegraph pulse
   if (telegraphOn) {
     const tr = Transform.getMutable(telegraph)
     tr.position = v(telegraphAt.x, groundHeight(telegraphAt.x, telegraphAt.z) + 0.07, telegraphAt.z)
@@ -1251,6 +1214,8 @@ function animate(dt: number) {
 let telegraphOn = false
 let telegraphAt = v(0, 0, 0)
 let telegraphR = 1
+let laneFrom = v(0, 0, 0)
+let laneTo = v(0, 0, 0)
 
 function showTelegraph(at: Vector3, r: number) {
   telegraphOn = true
@@ -1263,14 +1228,37 @@ function hideTelegraph() {
   setVisible(telegraph, false)
 }
 function showLane(from: Vector3, to: Vector3) {
-  const mid = v((from.x + to.x) / 2, 0.08, (from.z + to.z) / 2)
-  const len = hdist(from, to) + 6
+  laneFrom = v(from.x, 0, from.z)
+  laneTo = v(to.x, 0, to.z)
   const tr = Transform.getMutable(lane)
-  tr.position = mid
+  tr.position = v((from.x + to.x) / 2, 0.08, (from.z + to.z) / 2)
   tr.rotation = Quaternion.fromEulerDegrees(0, yawTo(from, to), 0)
-  tr.scale = v(7 * B.scale, 0.06, len)
+  tr.scale = v(7 * B.scale, 0.06, hdist(from, to) + 6)
   setVisible(lane, true)
+  for (const c of chevrons) setVisible(c, true)
+}
+/** Arrow chevrons that race along the charge lane, faster as the charge nears. */
+function updateChevrons(progress: number) {
+  const yaw = yawTo(laneFrom, laneTo)
+  const len = hdist(laneFrom, laneTo)
+  for (let i = 0; i < chevrons.length; i++) {
+    const pair = Math.floor(i / 2)
+    const side = i % 2 === 0 ? -1 : 1
+    const k = (pair / 3 + G.now * (0.6 + progress * 1.6)) % 1
+    const along = 3 + k * Math.max(1, len - 3)
+    const f = forwardFromYaw(yaw)
+    const r = forwardFromYaw(yaw + 90)
+    const t = Transform.getMutable(chevrons[i])
+    t.position = v(laneFrom.x + f.x * along + r.x * side * 0.9, 0.1, laneFrom.z + f.z * along + r.z * side * 0.9)
+    t.rotation = Quaternion.fromEulerDegrees(0, yaw + side * -40, 0)
+    t.scale = v(0.45, 0.06, 2.4)
+  }
 }
 function hideLane() {
   setVisible(lane, false)
+  for (const c of chevrons) setVisible(c, false)
+}
+
+export function bossUsesModel() {
+  return hasModel('vorax')
 }

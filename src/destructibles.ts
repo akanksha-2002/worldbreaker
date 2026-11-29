@@ -1,5 +1,5 @@
 // Breakable environment (rocks, crystals, pillars, shortcut walls, energy containers) and pickups.
-import { engine, Entity, Transform, MeshCollider } from '@dcl/sdk/ecs'
+import { engine, Entity, Transform, MeshCollider, MeshRenderer } from '@dcl/sdk/ecs'
 import { Vector3 } from '@dcl/sdk/math'
 import { M, MatDef, spawn, setVisible, v, rand, hdist, groundHeight } from './util'
 import { G, addEnergy, CFG, pip } from './state'
@@ -7,6 +7,7 @@ import { burst, flash, popup } from './effects'
 import { sfx } from './audio'
 import { spawnFragment } from './combat'
 import { Color4 } from '@dcl/sdk/math'
+import { hasModel, model } from './assets'
 
 export type DKind = 'rock' | 'crystal' | 'pillar' | 'wall' | 'container'
 
@@ -33,6 +34,7 @@ function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 
   const y = opts.y ?? groundHeight(x, z)
   const root = spawn({ pos: v(x, y, z), euler: [0, opts.yaw ?? rand(0, 360), 0] })
   const colliders: Entity[] = []
+  const useModel = hasModel(kind)
   let radius = 1.2
   let hp = 1
   let rubbleM: MatDef = M.stoneDark
@@ -71,6 +73,16 @@ function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 
     radius = 0.9
     rubbleM = M.gold
   }
+  if (useModel) {
+    // hide the primitive visuals but keep their colliders; show the GLB instead
+    const kids: Entity[] = []
+    for (const [e, t] of engine.getEntitiesWith(Transform)) if (t.parent === root) kids.push(e)
+    for (const e of kids) {
+      if (colliders.includes(e)) MeshRenderer.deleteFrom(e)
+      else engine.removeEntity(e)
+    }
+    model(kind, root)
+  }
   const rubble = spawn({ parent: root })
   for (let i = 0; i < 4; i++) {
     spawn({ shape: 'box', parent: rubble, pos: v(rand(-radius, radius), 0.15, rand(-radius, radius)), scale: v(rand(0.3, 0.7), rand(0.15, 0.35), rand(0.3, 0.6)), euler: [0, rand(0, 90), 0], m: rubbleM })
@@ -97,52 +109,37 @@ function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 
 }
 
 export function buildDestructibles() {
-  // Crystal Grove
   for (const [x, z] of [
-    [11, 38],
-    [14.5, 33.5],
-    [20, 45],
-    [8.5, 54.5],
-    [18, 53],
-    [23.5, 37],
-    [12.5, 15]
-  ])
-    make('crystal', x, z)
-  // centre + highlands
-  for (const [x, z] of [
-    [27, 31],
-    [38.5, 41],
-    [34, 27]
+    [7.5, 10.5],
+    [10, 15],
+    [4.5, 13],
+    [13.5, 25.5],
+    [5.5, 31],
+    [20.5, 38.5],
+    [24, 27]
   ])
     make('crystal', x, z)
   for (const [x, z] of [
-    [28, 24],
-    [37, 25],
-    [29, 44.5],
-    [40.5, 34.5],
-    [23.5, 28.5],
-    [44, 25],
-    [16, 26.5],
-    [52, 26],
-    [33, 49]
+    [18, 10.5],
+    [21, 13.5],
+    [14, 13],
+    [17.5, 27],
+    [11, 33.5],
+    [23, 36],
+    [27, 16.5]
   ])
     make('rock', x, z)
-  // Forgotten Ruins
   for (const [x, z] of [
-    [43, 47.5],
-    [55.5, 50.5],
-    [40.5, 38],
-    [57, 29.5],
-    [38, 49]
+    [19, 38],
+    [8, 36],
+    [24, 41]
   ])
     make('pillar', x, z)
-  make('wall', 45, 39, { yaw: 90 })
-  make('wall', 50, 34, { yaw: 0 })
-  // Energy containers
-  make('container', 50, 40, { reward: 'heart', yaw: 0 })
-  make('container', 10, 12, { reward: 'energy', yaw: 0 })
-  make('container', 6.5, 40, { reward: 'heart', yaw: 0 })
-  make('container', 54, 12, { reward: 'energy', yaw: 0 })
+  make('wall', 7.5, 27.5, { yaw: 0 })
+  make('wall', 26, 33.5, { yaw: 90 })
+  make('container', 28, 36, { reward: 'heart', yaw: 0 })
+  make('container', 24.5, 9, { reward: 'energy', yaw: 0 })
+  make('container', 5, 36.5, { reward: 'heart', yaw: 0 })
 }
 
 function breakIt(d: Destructible, byBoss = false) {

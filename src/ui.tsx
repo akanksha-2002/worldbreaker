@@ -15,8 +15,7 @@ const SOFT = C('#E8DDF8')
 
 const FORM_INFO: Record<Form, { name: string; ability: string; color: Color4 }> = {
   titan: { name: 'TITAN', ability: 'Smash', color: C('#FF8A2B') },
-  volt: { name: 'VOLT', ability: 'Parry / Reflect', color: C('#3FA9FF') },
-  bloom: { name: 'BLOOM', ability: 'Purify', color: C('#2ED47A') }
+  volt: { name: 'VOLT', ability: 'Parry · hold: Discharge', color: C('#3FA9FF') }
 }
 
 function fmt(t: number) {
@@ -28,7 +27,7 @@ function fmt(t: number) {
 
 function BossBar() {
   const pct = Math.max(0, G.bossHp / CFG.bossMaxHp)
-  const fill = G.phase === 1 ? C('#B388FF') : G.phase === 2 ? C('#D060FF') : C('#FF4FD8')
+  const fill = G.phase === 1 ? C('#B388FF') : C('#FF4FD8')
   let status = ''
   let statusColor = SOFT
   if (G.mode === 'fight') {
@@ -38,9 +37,6 @@ function BossBar() {
     } else if (G.phase === 1 && !G.coreExposed) {
       status = `ARMOUR  ${'■ '.repeat(G.armour)}${'□ '.repeat(Math.max(0, 4 - G.armour))}`
       statusColor = GOLD
-    } else if (G.shieldUp) {
-      status = `SHIELD  ${2 - G.shieldHits} hit${2 - G.shieldHits === 1 ? '' : 's'} left`
-      statusColor = C('#D9A0FF')
     } else if (G.coreExposed) {
       status = 'CORE EXPOSED'
       statusColor = C('#FFE066')
@@ -51,9 +47,8 @@ function BossBar() {
       <Label value={G.bossLabel} fontSize={26} color={WHITE} uiTransform={{ width: 900, height: 34 }} textAlign="middle-center" />
       <UiEntity uiTransform={{ width: 900, height: 26, borderRadius: 13 }} uiBackground={{ color: C('#000000', 0.6) }}>
         <UiEntity uiTransform={{ width: `${pct * 100}%`, height: '100%', borderRadius: 13 }} uiBackground={{ color: fill }} />
-        <UiEntity uiTransform={{ positionType: 'absolute', position: { left: 900 * 0.3 - 2 }, width: 4, height: 26 }} uiBackground={{ color: WHITE }} />
-        <UiEntity uiTransform={{ positionType: 'absolute', position: { left: 900 * 0.7 - 2 }, width: 4, height: 26 }} uiBackground={{ color: WHITE }} />
-        <UiEntity uiTransform={{ positionType: 'absolute', position: { left: 900 * 0.9 - 1 }, width: 2, height: 26 }} uiBackground={{ color: C('#FF6060') }} />
+        <UiEntity uiTransform={{ positionType: 'absolute', position: { left: 900 * (CFG.phase2At / CFG.bossMaxHp) - 2 }, width: 4, height: 26 }} uiBackground={{ color: WHITE }} />
+        <UiEntity uiTransform={{ positionType: 'absolute', position: { left: 900 * (CFG.pulseAt / CFG.bossMaxHp) - 1 }, width: 2, height: 26 }} uiBackground={{ color: C('#FF6060') }} />
       </UiEntity>
       <Label value={status} fontSize={20} color={statusColor} uiTransform={{ width: 900, height: 30 }} textAlign="middle-center" />
     </UiEntity>
@@ -82,24 +77,24 @@ function Hearts() {
 }
 
 function Forms() {
-  const forms: Form[] = ['titan', 'volt', 'bloom']
+  const forms: Form[] = ['titan', 'volt']
   const items = forms.map((f) => {
     const info = FORM_INFO[f]
     const on = G.form === f
     return (
       <UiEntity
         key={f}
-        uiTransform={{ width: 170, height: on ? 74 : 62, margin: { left: 6, right: 6 }, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', borderRadius: 12 }}
+        uiTransform={{ width: 230, height: on ? 74 : 62, margin: { left: 8, right: 8 }, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', borderRadius: 12 }}
         uiBackground={{ color: on ? info.color : C('#2A1E40', 0.85) }}
       >
-        <Label value={info.name} fontSize={on ? 26 : 20} color={on ? C('#1A1030') : SOFT} uiTransform={{ width: 170, height: 30 }} textAlign="middle-center" />
-        <Label value={info.ability} fontSize={15} color={on ? C('#1A1030') : C('#B8A8D0')} uiTransform={{ width: 170, height: 20 }} textAlign="middle-center" />
+        <Label value={info.name} fontSize={on ? 26 : 20} color={on ? C('#1A1030') : SOFT} uiTransform={{ width: 230, height: 30 }} textAlign="middle-center" />
+        <Label value={info.ability} fontSize={15} color={on ? C('#1A1030') : C('#B8A8D0')} uiTransform={{ width: 230, height: 20 }} textAlign="middle-center" />
       </UiEntity>
     )
   })
   const energyPct = G.energy / CFG.maxEnergy
-  const carry = G.carry ? (G.carry.kind === 'seed' ? 'SEED BOMB' : G.carry.kind === 'crystal' ? 'CRYSTAL' : 'ROCK') : 'empty'
-  const enhanced = G.carry && G.carry.kind !== 'seed' && G.energy >= CFG.enhanceCost
+  const carry = G.carry ? (G.carry.kind === 'crystal' ? 'CRYSTAL' : 'ROCK') : 'empty'
+  const enhanced = G.carry && G.energy >= CFG.enhanceCost
   return (
     <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: 26, left: 560 }, width: 800, height: 190, flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
       <UiEntity uiTransform={{ flexDirection: 'row', width: 800, height: 34, justifyContent: 'center', alignItems: 'center', margin: { bottom: 6 } }}>
@@ -184,9 +179,9 @@ function Title() {
       <Line key="a" text="WORLDBREAKER" size={72} color={GOLD} h={90} />,
       <Line key="b" text="Break the world. Become its weapon." size={28} color={WHITE} h={40} />,
       <Line key="c" text="Vorax, the ancient guardian of the Genesis Heart, is devouring the kingdom of Auralis. You are Moki — the one creature who can wield its energy." size={20} h={64} />,
-      <Line key="d" text="TITAN · smash rocks & crystals into fragments, then throw them" size={21} color={C('#FFB060')} />,
-      <Line key="e" text="VOLT · parry his energy spheres — perfect timing sends them back" size={21} color={C('#7FD0FF')} />,
-      <Line key="f" text="BLOOM · purify corruption to earn energy and Seed Bombs" size={21} color={C('#7DFFB0')} />,
+      <Line key="d" text="TITAN · smash rocks & crystals into fragments, then throw them at his armour" size={21} color={C('#FFB060')} />,
+      <Line key="e" text="VOLT · parry his cannon — perfect timing sends it back" size={21} color={C('#7FD0FF')} />,
+      <Line key="f" text="VOLT · hold & release with 30 energy: discharge that purifies corruption" size={21} color={C('#7FD0FF')} />,
       <Line key="g" text="LMB Power  ·  E Grab / Throw  ·  F Transform  ·  Space Jump" size={20} color={WHITE} h={44} />,
       <Line key="h" text={`Press  E  to begin`} size={40} color={GOLD} h={64} />
     ],
@@ -200,7 +195,7 @@ function Defeat() {
       <Line key="a" text={G.defeatReason === 'time' ? 'THE KINGDOM WAS CONSUMED' : 'MOKI HAS FALLEN'} size={52} color={C('#FF6F9A')} h={80} />,
       <Line key="b" text={G.defeatReason === 'time' ? 'Vorax finished his feast before you could stop him.' : 'Vorax overwhelmed you — but Auralis still believes in you.'} size={24} h={50} />,
       <Line key="c" text={`Vorax health remaining: ${Math.ceil(G.bossHp)} / ${CFG.bossMaxHp}`} size={22} color={WHITE} />,
-      <Line key="d" text="Tip: use Volt on his big orange sphere, and Bloom on violet ground." size={20} h={44} />,
+      <Line key="d" text="Tip: press F for Volt and click as his orange sphere reaches you. Jump his shockwaves!" size={20} h={44} />,
       <Line key="e" text={G.now > G.retryReadyAt ? 'Press  E  to try again' : '...'} size={38} color={GOLD} h={64} />
     ],
     380

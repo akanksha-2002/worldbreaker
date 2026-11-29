@@ -16,7 +16,7 @@ import {
 import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { isMobile } from '@dcl/sdk/platform'
 import { M, MatDef, applyMat, spawn, setVisible, v, smooth, groundHeight } from './util'
-import { G, CFG, Form, pip, addEnergy } from './state'
+import { G, CFG, Form, pip } from './state'
 import { burst, disc, flash, popup, shockRing } from './effects'
 import { sfx } from './audio'
 import { smashAt } from './destructibles'
@@ -24,11 +24,10 @@ import { nearestFragment, takeFragment, throwCarried, fireDischarge } from './co
 import { purify } from './corruption'
 import { bossSmash } from './boss'
 
-const FORMS: Form[] = ['titan', 'volt', 'bloom']
+const FORMS: Form[] = ['titan', 'volt']
 const FORM_MAT: Record<Form, [MatDef, MatDef]> = {
   titan: [M.titan, M.titanDark],
-  volt: [M.volt, M.voltDark],
-  bloom: [M.bloom, M.bloomPink]
+  volt: [M.volt, M.voltDark]
 }
 
 let gauntletL: Entity[] = []
@@ -104,17 +103,18 @@ function applyForm(f: Form, silent = false) {
     applyMat(g[0], a)
     applyMat(g[1], b)
   }
-  applyMat(heart, f === 'titan' ? M.titan : f === 'volt' ? M.volt : M.bloom)
-  applyMat(aura, f === 'titan' ? M.titanRing : f === 'volt' ? M.voltField : M.bloomRing)
-  for (const s of shoulderStones) applyMat(s, f === 'titan' ? M.titanDark : f === 'volt' ? M.voltDark : M.bloomPink)
+  applyMat(heart, f === 'titan' ? M.titan : M.volt)
+  applyMat(aura, f === 'titan' ? M.titanRing : M.voltField)
+  for (const s of shoulderStones) applyMat(s, f === 'titan' ? M.titanDark : M.voltDark)
   if (!silent) {
     transformT = 0.25
     const pt = Transform.get(engine.PlayerEntity)
     const c = v(pt.position.x, pt.position.y + 1, pt.position.z)
     flash(c, 2.6, a, 0.25)
     burst(c, 8, a, 4, 0.18, 4, 0.7)
-    sfx(f === 'titan' ? 'transform_titan' : f === 'volt' ? 'transform_volt' : 'transform_bloom')
-    popup(v(c.x, c.y + 1.6, c.z), f.toUpperCase(), f === 'titan' ? Color4.fromHexString('#FFB060') : f === 'volt' ? Color4.fromHexString('#7FD0FF') : Color4.fromHexString('#7DFFB0'), 3, 0.8)
+    sfx(f === 'titan' ? 'transform_titan' : 'transform_volt')
+    popup(v(c.x, c.y + 1.6, c.z), f.toUpperCase(), f === 'titan' ? Color4.fromHexString('#FFB060') : Color4.fromHexString('#7FD0FF'), 3, 0.8)
+    shockRing(v(c.x, groundHeight(c.x, c.z), c.z), 0.3, 2.4, 0.3, f === 'titan' ? M.titanRing : M.voltField, 0.25, 0.6)
   }
 }
 
@@ -122,13 +122,10 @@ export function resetPlayer() {
   G.hearts = CFG.maxHearts
   G.energy = 0
   G.carry = null
-  G.seedProgress = 0
-  G.seedsWaiting = 0
   G.invuln = 0
   G.formCd = 0
   G.smashCd = 0
   G.parryCd = 0
-  G.bloomCd = 0
   fieldAge = 99
   holdStart = -1
   applyForm('titan', true)
@@ -151,7 +148,7 @@ export function hurtPlayer(reason: string, from?: Vector3) {
       // knockback is cosmetic; ignore clients without physics support
     }
   }
-  if (reason === 'corruption') pip('The corruption burns! Switch to Bloom and purify it!', 2, 3)
+  if (reason === 'corruption') pip('The corruption burns! Step off it — or become Volt and release a discharge to purify it!', 2, 3.5)
   else if (G.hearts === 2) pip('Careful, Moki! Smash an energy container for a Heartfruit!', 2, 3)
 }
 
@@ -185,23 +182,6 @@ function primary() {
     G.parryCd = CFG.parryCooldown
     fieldAge = 0
     sfx('parry', 0.6, 1.2)
-  } else {
-    if (G.bloomCd > 0) return
-    G.bloomCd = CFG.bloomCooldown
-    const g = groundHeight(p.x, p.z)
-    disc(v(p.x, g, p.z), 0.5, CFG.bloomRadius + 1, 0.6, M.bloomRing, 0.15)
-    shockRing(v(p.x, g, p.z), 0.5, CFG.bloomRadius + 1, 0.55, M.bloomRing, 0.3, 0.5)
-    burst(v(p.x, g + 0.5, p.z), 10, M.petalPink, 5, 0.25, 4, 1)
-    sfx('purify')
-    const n = purify(p, CFG.bloomRadius)
-    if (n > 0) {
-      markFormUsed('bloom')
-      G.seedProgress += n
-      while (G.seedProgress >= 3) {
-        G.seedProgress -= 3
-        G.seedsWaiting++
-      }
-    }
   }
 }
 
@@ -209,10 +189,21 @@ function release() {
   if (G.form !== 'volt' || holdStart < 0) return
   const held = G.now - holdStart
   holdStart = -1
-  if (held >= 0.55 && G.energy >= CFG.dischargeCost) {
+  if (held >= 0.55) {
+    if (G.energy < CFG.dischargeCost) {
+      pip(`Not enough energy for a discharge (${Math.floor(G.energy)}/30). Absorb his cannon or smash crystals!`, 1, 2.6)
+      return
+    }
     G.energy -= CFG.dischargeCost
     fireDischarge()
     markFormUsed('volt')
+    // the discharge also purifies the ground around Moki
+    const p = Transform.get(engine.PlayerEntity).position
+    const g = groundHeight(p.x, p.z)
+    disc(v(p.x, g, p.z), 0.5, CFG.purifyRadius + 1, 0.6, M.voltField, 0.15)
+    shockRing(v(p.x, g, p.z), 0.5, CFG.purifyRadius + 1, 0.5, M.trailBlue, 0.3, 0.6)
+    const n = purify(p, CFG.purifyRadius)
+    if (n > 0) sfx('purify')
   }
 }
 
@@ -240,7 +231,6 @@ export function playerSystem(dt: number): { pressedE: boolean } {
   G.formCd = Math.max(0, G.formCd - dt)
   G.smashCd = Math.max(0, G.smashCd - dt)
   G.parryCd = Math.max(0, G.parryCd - dt)
-  G.bloomCd = Math.max(0, G.bloomCd - dt)
   G.invuln = Math.max(0, G.invuln - dt)
   G.hurtFlash = Math.max(0, G.hurtFlash - dt)
   G.healFlash = Math.max(0, G.healFlash - dt)
@@ -258,13 +248,6 @@ export function playerSystem(dt: number): { pressedE: boolean } {
     if (pressedE) interact()
     if (locked && inputSystem.isTriggered(InputAction.IA_POINTER, PointerEventType.PET_DOWN)) primary()
     if (inputSystem.isTriggered(InputAction.IA_POINTER, PointerEventType.PET_UP)) release()
-    // seed bombs wait for an empty hand
-    if (G.seedsWaiting > 0 && !G.carry) {
-      G.seedsWaiting--
-      G.carry = { kind: 'seed', enhanced: false }
-      sfx('seed')
-      pip('A Seed Bomb! Throw it at Vorax with E!', 1, 3)
-    }
   }
 
   // visuals
@@ -273,7 +256,7 @@ export function playerSystem(dt: number): { pressedE: boolean } {
   transformT = Math.max(0, transformT - dt)
   const pop = 1 + transformT * 2.4
   for (const g of [gauntletL, gauntletR]) {
-    const s = (G.form === 'titan' ? 0.36 : G.form === 'volt' ? 0.3 : 0.3) * pop
+    const s = (G.form === 'titan' ? 0.38 : 0.3) * pop
     Transform.getMutable(g[0]).scale = v(s, s, s)
   }
   const fieldOn = voltFieldActive()

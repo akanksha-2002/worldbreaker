@@ -130,7 +130,17 @@ export const M = {
   rock: mat('#9C8B78'),
   heartfruit: mat('#FF4F7A', { glow: '#FF2F60', ei: 1.2 }),
   dizzy: mat('#FFE14D', { glow: '#FFE14D', ei: 3 }),
-  ivory: mat('#F2EAD8', { r: 0.6 })
+  ivory: mat('#F2EAD8', { r: 0.6 }),
+  trailOrange: mat('#FF9A40', { a: 0.45, glow: '#FF6A10', ei: 3 }),
+  trailBlue: mat('#9FE8FF', { a: 0.45, glow: '#3FC8FF', ei: 3 }),
+  trailViolet: mat('#E070FF', { a: 0.45, glow: '#C040FF', ei: 3 }),
+  trailGold: mat('#FFE08A', { a: 0.45, glow: '#FFC94A', ei: 2.5 }),
+  shellOrange: mat('#FFB070', { a: 0.3, glow: '#FF7020', ei: 2 }),
+  shellBlue: mat('#BFF0FF', { a: 0.3, glow: '#5FD0FF', ei: 2 }),
+  shellViolet: mat('#F0B0FF', { a: 0.3, glow: '#D060FF', ei: 2.5 }),
+  crack: mat('#24183A', { r: 1 }),
+  crackGlow: mat('#FF7A30', { glow: '#FF5010', ei: 2.5 }),
+  dust: mat('#E8D2A8', { a: 0.6 })
 }
 
 // ---------------------------------------------------------------- entities
@@ -247,7 +257,7 @@ export function forwardFromYaw(yawDeg: number) {
 // ---------------------------------------------------------------- terrain
 
 // Walkable area of the arena (the cliffs sit outside it).
-export const ARENA = { minX: 5, maxX: 59, minZ: 5, maxZ: 59 }
+export const ARENA = { minX: 3, maxX: 29, minZ: 3, maxZ: 45 }
 
 type HeightBlock = { minX: number; maxX: number; minZ: number; maxZ: number; top: number }
 type Ramp = { minX: number; maxX: number; minZ: number; maxZ: number; axis: 'x' | 'z'; from: number; to: number }

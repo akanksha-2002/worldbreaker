@@ -39,12 +39,8 @@ function onPhase(p: number) {
     sfx('heal', 0.7)
   }
   if (p === 2) {
-    sky(63000)
+    sky(67500)
     setWorldMood(1)
-  }
-  if (p === 3) {
-    sky(68400)
-    setWorldMood(2)
   }
 }
 
@@ -76,7 +72,7 @@ export function startFight(isRetry: boolean) {
   music('phase1')
   sfx('start')
   banner('VORAX, THE WORLD DEVOURER', 'Break his armour · Reflect his attacks · Restore Auralis', 3.2)
-  pip("That's Vorax! Smash crystals and rocks (Titan, click), grab a fragment (E) and throw it at his armour (E)!", 3, 6)
+  pip("That's Vorax! Click next to a crystal or rock to smash it, press E to grab a fragment, then E again to throw it at his armour!", 3, 6)
 }
 
 function onVictory() {
@@ -91,7 +87,7 @@ function onRestore() {
   restoredAt = G.now
   clearCombat()
   clearCorruption(true)
-  setWorldMood(3)
+  setWorldMood(2)
   sky(43200, true)
   sfx('victory')
   banner('THE WORLD HAS BEEN SAVED', 'From destruction, life returns.', 5)
@@ -116,9 +112,9 @@ function computeResult() {
   const timeScore = Math.round(2500 * Math.max(0, Math.min(1, (FIGHT_LIMIT - t) / (FIGHT_LIMIT - 100))))
   const health = Math.round((1500 * G.hearts) / CFG.maxHearts)
   const counters = Math.min(1500, (s.perfect + s.discharges) * 250 + Math.min(s.absorbs, 6) * 50)
-  const restoration = Math.min(1000, s.purified * 60 + (s.corruptedTotal === 0 ? 400 : 0))
-  const used = (s.formsUsed.titan ? 1 : 0) + (s.formsUsed.volt ? 1 : 0) + (s.formsUsed.bloom ? 1 : 0)
-  const versatility = Math.round((500 * used) / 3)
+  const restoration = Math.min(1000, s.purified * 80 + (s.corruptedTotal === 0 ? 400 : 0))
+  const used = (s.formsUsed.titan ? 1 : 0) + (s.formsUsed.volt ? 1 : 0)
+  const versatility = Math.round((500 * used) / 2)
   const score = completion + timeScore + health + counters + restoration + versatility
   let rank = 'C'
   let title = 'Survivor of Auralis'
@@ -168,9 +164,9 @@ export function encounterSystem(dt: number, pressedE: boolean) {
     hintTimer -= dt
     if (G.now - G.lastBossDamageAt > 25 && hintTimer <= 0) {
       hintTimer = 14
-      if (G.phase === 1 && !G.coreExposed) pip('Hint: Titan form, click a crystal or rock next to you, press E on the fragment, aim at his chest plates, press E!', 2, 6)
-      else if (G.shieldUp) pip('Hint: when he opens his jaw, switch to Volt (F) and click just as the orange sphere reaches you!', 2, 6)
-      else pip('Hint: his glowing core is open — throw fragments or Seed Bombs at it with E!', 2, 5)
+      if (G.phase === 1 && !G.coreExposed) pip('Hint: as Titan, click a crystal or rock next to you, press E on the fragment, aim at his chest plates and press E!', 2, 6)
+      else if (G.phase === 2) pip('Hint: when his jaw glows orange, press F for Volt and click just as the sphere reaches you!', 2, 6)
+      else pip('Hint: his glowing core is open — throw fragments at it with E, or smash it up close!', 2, 5)
     }
     return
   }

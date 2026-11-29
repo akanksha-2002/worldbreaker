@@ -139,6 +139,7 @@ export function popup(pos: Vector3, text: string, color: Color4 = Color4.White()
 // ---------------------------------------------------------------- update
 
 export function clearEffects() {
+  clearSpikesAndCraters()
   for (const d of debris) {
     d.active = false
     setVisible(d.e, false)
@@ -163,6 +164,7 @@ export function clearEffects() {
 }
 
 export function effectsSystem(dt: number) {
+  terrainFxSystem(dt)
   // debris
   for (const d of debris) {
     if (!d.active) continue
@@ -277,6 +279,92 @@ export function effectsSystem(dt: number) {
       setVisible(p.e, false)
       popupPool.push(p.e)
       popups.splice(i, 1)
+    }
+  }
+}
+
+// ---------------------------------------------------------------- rock spikes & craters
+
+type Spike = { e: Entity; base: Vector3; h: number; t: number; dur: number }
+const spikes: Spike[] = []
+const spikePool: Entity[] = []
+
+/** Rocky spikes that erupt from the ground in a ring, then sink back. */
+export function spikeRing(center: Vector3, radius: number, count: number, m: MatDef, height = 1.6) {
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 + rand(-0.15, 0.15)
+    const x = center.x + Math.cos(a) * radius
+    const z = center.z + Math.sin(a) * radius
+    const e = spikePool.pop() ?? spawn({ shape: 'cone', pos: v(0, -20, 0), rBot: 0.5, rTop: 0 })
+    applyMat(e, m)
+    setVisible(e, true)
+    const t = Transform.getMutable(e)
+    t.rotation = Quaternion.fromEulerDegrees(rand(-20, 20), rand(0, 360), rand(-20, 20))
+    spikes.push({ e, base: v(x, groundHeight(x, z), z), h: height * rand(0.7, 1.2), t: 0, dur: 0.9 })
+  }
+}
+
+type Crater = { parts: Entity[]; t: number; dur: number; r: number; center: Vector3 }
+const craters: Crater[] = []
+
+/** A scorched crater with glowing cracks that lingers after a big impact. */
+export function crater(center: Vector3, r: number, dur = 4) {
+  const g = groundHeight(center.x, center.z)
+  const parts: Entity[] = [spawn({ shape: 'cyl', pos: v(center.x, g + 0.03, center.z), scale: v(r * 1.6, 0.02, r * 1.6), m: M.crack })]
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * 360 + rand(-20, 20)
+    const len = r * rand(0.9, 1.5)
+    const rad = (a * Math.PI) / 180
+    parts.push(
+      spawn({
+        shape: 'box',
+        pos: v(center.x + Math.sin(rad) * len * 0.5, g + 0.05, center.z + Math.cos(rad) * len * 0.5),
+        scale: v(0.18, 0.03, len),
+        euler: [0, a, 0],
+        m: M.crackGlow
+      })
+    )
+  }
+  craters.push({ parts, t: 0, dur, r, center: v(center.x, g, center.z) })
+}
+
+export function clearSpikesAndCraters() {
+  for (const s of spikes.splice(0)) {
+    setVisible(s.e, false)
+    spikePool.push(s.e)
+  }
+  for (const c of craters.splice(0)) for (const p of c.parts) engine.removeEntity(p)
+}
+
+export function terrainFxSystem(dt: number) {
+  for (let i = spikes.length - 1; i >= 0; i--) {
+    const s = spikes[i]
+    s.t += dt
+    const k = s.t / s.dur
+    const rise = k < 0.15 ? k / 0.15 : k > 0.6 ? Math.max(0, 1 - (k - 0.6) / 0.4) : 1
+    const t = Transform.getMutable(s.e)
+    const h = Math.max(0.01, s.h * rise)
+    t.position = v(s.base.x, s.base.y + h / 2 - 0.1, s.base.z)
+    t.scale = v(0.7, h, 0.7)
+    if (k >= 1) {
+      setVisible(s.e, false)
+      spikePool.push(s.e)
+      spikes.splice(i, 1)
+    }
+  }
+  for (let i = craters.length - 1; i >= 0; i--) {
+    const c = craters[i]
+    c.t += dt
+    const fade = c.t > c.dur - 1 ? Math.max(0.01, c.dur - c.t) : 1
+    if (c.t > c.dur - 1) {
+      for (const p of c.parts) {
+        const t = Transform.getMutable(p)
+        t.scale = v(t.scale.x * (0.97 + 0.03 * fade), t.scale.y, t.scale.z * (0.97 + 0.03 * fade))
+      }
+    }
+    if (c.t >= c.dur) {
+      for (const p of c.parts) engine.removeEntity(p)
+      craters.splice(i, 1)
     }
   }
 }

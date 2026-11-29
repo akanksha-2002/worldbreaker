@@ -4,13 +4,16 @@ import { Vector3, Color4 } from '@dcl/sdk/math'
 import { M, applyMat, spawn, setVisible, v, groundHeight, rand } from './util'
 import { G, CFG, addEnergy } from './state'
 import { popup, flyInto } from './effects'
+import { inRiver } from './world'
 
 type CellState = 'healthy' | 'warning' | 'corrupted' | 'restored'
 type Cell = { e: Entity; x: number; z: number; y: number; state: CellState; t: number; ix: number; iz: number }
 
-const N = 13
-const SIZE = 4
-const ORIGIN = 6 // first cell spans 6..10
+const NX = 7
+const NZ = 11
+const SIZE = 3.6
+const ORIGIN_X = 3.4
+const ORIGIN_Z = 3.2
 const grid: (Cell | null)[][] = []
 const cells: Cell[] = []
 let spreadTimer = 0
@@ -19,26 +22,26 @@ const MAX_SHARE = 0.35
 let exposure = 0
 
 function cellAt(x: number, z: number): Cell | null {
-  const ix = Math.floor((x - ORIGIN) / SIZE)
-  const iz = Math.floor((z - ORIGIN) / SIZE)
-  if (ix < 0 || iz < 0 || ix >= N || iz >= N) return null
+  const ix = Math.floor((x - ORIGIN_X) / SIZE)
+  const iz = Math.floor((z - ORIGIN_Z) / SIZE)
+  if (ix < 0 || iz < 0 || ix >= NX || iz >= NZ) return null
   return grid[ix][iz]
 }
 
 export function buildCorruption() {
-  for (let ix = 0; ix < N; ix++) {
+  for (let ix = 0; ix < NX; ix++) {
     grid.push([])
-    for (let iz = 0; iz < N; iz++) {
-      const x = ORIGIN + ix * SIZE + SIZE / 2
-      const z = ORIGIN + iz * SIZE + SIZE / 2
+    for (let iz = 0; iz < NZ; iz++) {
+      const x = ORIGIN_X + ix * SIZE + SIZE / 2
+      const z = ORIGIN_Z + iz * SIZE + SIZE / 2
       const h = groundHeight(x, z)
       const d = SIZE / 2 - 0.2
       const flat = [groundHeight(x - d, z - d), groundHeight(x + d, z - d), groundHeight(x - d, z + d), groundHeight(x + d, z + d)].every(
         (k) => Math.abs(k - h) < 0.01
       )
-      const nearPond = Math.hypot(x - 10, z - 49) < 6
-      const nearSpawn = Math.abs(x - 32) < 5 && z < 12
-      if (!flat || nearPond || nearSpawn) {
+      const wet = inRiver(x, z) || inRiver(x, z - 1.4) || inRiver(x, z + 1.4)
+      const nearSpawn = Math.abs(x - 16) < 4 && z < 9
+      if (!flat || wet || nearSpawn) {
         grid[ix].push(null)
         continue
       }
@@ -108,7 +111,7 @@ export function setCorruptionRate(seconds: number) {
   corruptionRate = seconds
 }
 
-/** Bloom purification. Returns the number of newly purified patches. */
+/** Volt discharge purification. Returns the number of newly purified patches. */
 export function purify(p: Vector3, radius: number): number {
   let n = 0
   for (const c of cells) {
@@ -190,7 +193,7 @@ export function corruptionSystem(dt: number, onHurt: (reason: string) => void) {
         const [dx, dz] = dirs[Math.floor(Math.random() * 4)]
         const nx = s.ix + dx
         const nz = s.iz + dz
-        if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue
+        if (nx < 0 || nz < 0 || nx >= NX || nz >= NZ) continue
         const n = grid[nx][nz]
         if (n && n.state === 'healthy') {
           setState(n, 'warning', 1.8)

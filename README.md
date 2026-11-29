@@ -4,7 +4,7 @@
 
 A five-minute final boss fight built for the [Game Over 2026](https://itch.io/jam/game-over-2026) jam, running in the Decentraland World **`rgl45dcl.eth`**.
 
-Vorax, the ancient guardian of the Genesis Heart, has started devouring the kingdom of Auralis. You don't carry a weapon. You smash the battlefield into fragments and throw them, reflect his own attacks back at him, and turn the corruption he spreads into ammunition. Everything Vorax destroys gives you a new way to fight back.
+Vorax, the ancient guardian of the Genesis Heart, has started devouring the kingdom of Auralis. You don't carry a weapon. You smash the valley into fragments and throw them, reflect his own magic back at him, and burn away his corruption. Everything Vorax destroys gives you a new way to fight back.
 
 ▶ **Play:** https://decentraland.org/jump?realm=rgl45dcl.eth
 
@@ -20,25 +20,45 @@ Vorax, the ancient guardian of the Genesis Heart, has started devouring the king
 
 The HUD always shows your current form, energy, what you're holding, your hearts and the time left.
 
-## The three forms
+## The two forms
 
 | Form | Power (left click) | Use it for |
 | --- | --- | --- |
-| **Titan** (orange) | **Smash** a rock, crystal, pillar, ruined wall or energy container next to you. Smashing creates throwable fragments and sometimes energy or Heartfruit. Also punches his exposed core. | Making ammunition and breaking armour |
-| **Volt** (blue) | **Energy field** for 0.8 s. It absorbs small crystals (+8 energy). A big projectile caught in the *perfect window* (the field flashes white) is **reflected** for 30 damage. Hold and release with ≥30 energy to fire a **discharge** (25 damage). | Countering his cannon and the final attack |
-| **Bloom** (green) | **Purification pulse** (4.5 m). Clears corruption, makes safe ground and gives +5 energy per patch. Every 3 purified patches grows a **Seed Bomb** (20 damage). | Surviving his corruption and turning it into weapons |
+| **Titan** (orange) | **Smash** a rock, crystal, pillar, ruined wall or energy container next to you. Smashing creates throwable fragments and sometimes energy or Heartfruit. It also punches his exposed core up close. | Making ammunition, breaking armour and opening shortcuts |
+| **Volt** (blue) | **Energy field** for 0.8 s. Catch his cannon in the *perfect window* (the field flashes white) to **reflect** it for 30 damage. Too early and you absorb it for +10 energy instead. **Hold and release** with ≥30 energy to fire a **discharge** (25 damage) that also **purifies** the corruption around you. | Turning his magic against him, and surviving corruption |
 
-With ≥30 energy, your next thrown rock or crystal is **enhanced**: it does 30 damage and breaks a whole armour plate.
+You keep your carried fragment when you switch forms. With ≥30 energy, your next thrown fragment is **enhanced**: it does 30 damage and breaks a whole armour plate.
 
-## The fight (about 2–4 minutes)
+## The fight (about 3–4 minutes)
 
-1. **Phase I: The Guardian.** Vorax wears two armour plates over his core. Each plate takes 2 fragment hits. Dodge his Titan Slam (get out of the red, or jump the shockwave), Predator Charge and Tail Cyclone. With the plates gone, deal 60 damage to his core.
-2. **Phase II: The Consumption.** He eats part of the landscape, grows his horns and raises an energy shield. Break it with one perfect Volt reflection of his cannon, or two thrown fragments or Seed Bombs. New attacks: Crystal Barrage, Devourer's Cannon and Corruption Breath.
-3. **Phase III: The Worldbreaker.** He absorbs every corrupted patch and grows into a bigger final form. Attacks come faster and corruption spreads quicker.
-4. **Extinction Pulse.** At 20 HP he charges a colossal sphere for 4 seconds. **Reflect it with Volt**, or dodge it. A missed sphere leaves him exhausted with his heart exposed for 6 seconds, and one hit finishes him.
-5. **Victory.** The kingdom is restored, and you get a rank screen (C to S) with your time, hearts, perfect reflections and how much of the world you purified.
+Vorax has **five attacks**, each with its own wind-up and telegraph:
 
-You have 6 hearts. Losing them all or running out of time lets you **retry instantly with E**, and the intro is skipped. Pip, your companion spirit, gives tips as you play. If you're struggling, his warnings get slightly longer.
+| Attack | Tell | Counter |
+| --- | --- | --- |
+| **Earthshatter** | Rears up, red circle and cracks spreading on the ground | Leave the circle, then **jump** the shockwave. Its debris becomes fragments. |
+| **Rampage** | Paws the ground, red lane with racing arrows | Step out of the lane sideways. He smashes everything in his path and is dizzy afterwards. |
+| **Devourer's Cannon** *(phase II)* | Jaw opens, orange energy gathers in his mouth | **Volt** parry as it reaches you to reflect it |
+| **Corruption Breath** *(phase II)* | Inhales violet mist | Move off the violet ground, or purify it with a Volt discharge |
+| **Extinction Pulse** *(finale)* | Rears up, every crystal flares, 4 s countdown | **Reflect it with Volt**, or dodge it and hit his exposed heart while he's exhausted |
+
+1. **Phase I: The World Devourer.** Two armour plates cover his core (2 fragment hits each). Once they're gone, deal 60 damage to the core.
+2. **Phase II: The Worldbreaker.** He collapses, devours part of the land and rises bigger and burning. The sky darkens and the river turns violet. His core stays open, and corruption starts spreading.
+3. **Extinction Pulse.** At 20 HP. Reflect it to end the fight. If you dodge it instead, he's left exhausted for 6 s and one hit finishes him.
+4. **Victory.** The kingdom is restored, and you get a rank screen (C to S).
+
+You have 6 hearts, and the phase change restores one. If you lose, press **E** to retry instantly; the intro is skipped. Pip, your companion spirit, gives tips as you play, and Vorax's wind-ups get slightly longer if you're struggling.
+
+## Swapping in 3D models
+
+The game is complete with built-in shapes, but every visual can be replaced with a GLB (e.g. from Meshy or Aholo):
+
+1. Put the file in `assets/models/`.
+2. In `src/assets.ts`, set `src` for the slot (`vorax`, `voraxPhase2`, `crystal`, `rock`, `pillar`, `wall`, `container`, `tree`, `temple`, `arch`, `bridge`, …) and tune `scale` / `offset` / `rotation`.
+3. If the model has animations, put their clip names in `clips` (`idle`, `walk`, `slam`, `charge`, `roar`, `hit`, `death`).
+
+Hit boxes, colliders and Vorax's weak points (core and armour plates) stay as they are, so a model can't break the fight.
+
+**Budget for this 2×3-parcel scene:** about 60,000 triangles and 28 textures in total. Aim for Vorax ≤ 15k triangles and props ≤ 2k, with 1024 px textures. Raw Meshy exports are usually far heavier, so decimate them in Blender first.
 
 ## Running it locally
 
@@ -68,12 +88,13 @@ src/
   index.ts          entry point and main game loop
   state.ts          shared encounter state and tuning values
   encounter.ts      title → fight → victory/defeat → retry, scoring, sky
-  boss.ts           Vorax: rig, animation, all 8 attacks, armour, shield, phases
-  player.ts         Moki's three forms, input, gauntlets, Pip the companion
+  boss.ts           Vorax: rig, animation, 5 attacks, armour, 2 phases, Extinction Pulse
+  assets.ts         replaceable GLB model slots
+  player.ts         Titan & Volt forms, input, gauntlets, Pip the companion
   combat.ts         fragments, throwing with aim assist, boss projectiles, Volt reflection
-  corruption.ts     spreading corruption grid and Bloom purification
+  corruption.ts     spreading corruption grid and Volt purification
   destructibles.ts  breakable rocks, crystals, pillars, shortcut walls, containers, pickups
-  world.ts          the Crystal Grove, Forgotten Ruins and Verdant Highlands
+  world.ts          the 32 x 48 m valley: crystals, river, bridge, meadow, ruins, temple
   effects.ts        debris, shockwaves, flashes, floating text
   audio.ts          sound effects and dynamic music
   ui.tsx            HUD and result screens
@@ -86,7 +107,7 @@ tools/
 
 - **Design:** WORLDBREAKER team: *add every creator's name here before submitting*
 - **Code:** written for this jam with AI-assisted development (allowed by the jam rules)
-- **Art:** all 3D content is built from Decentraland primitive shapes in code. There are no third-party models or textures.
+- **Art:** all 3D content is built from Decentraland primitive shapes in code. There are no third-party models or textures. *If you add GLB models, credit their source and tool here.*
 - **Audio:** all music and sound effects are original, synthesized from scratch by `tools/make_audio.py`. There are no samples or third-party audio.
 - Built with the [Decentraland SDK7](https://docs.decentraland.org).
 

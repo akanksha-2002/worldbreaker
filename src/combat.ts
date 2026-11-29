@@ -8,18 +8,44 @@ import { sfx } from './audio'
 import { bossTargets, bossTakeHit, BossTarget, HitKind } from './boss'
 import { hurtPlayer, voltFieldAge, voltFieldActive, markFormUsed } from './player'
 
+// ---------------------------------------------------------------- trails
+
+type Trail = { parts: Entity[]; hist: Vector3[] }
+
+function makeTrail(at: Vector3, n: number, size: number, m: MatDef): Trail {
+  const parts: Entity[] = []
+  for (let i = 0; i < n; i++) parts.push(spawn({ shape: 'sphere', pos: at, scale: size * (1 - i / (n + 1)), m }))
+  return { parts, hist: [] }
+}
+
+function updateTrail(t: Trail, pos: Vector3) {
+  t.hist.unshift(v(pos.x, pos.y, pos.z))
+  if (t.hist.length > t.parts.length * 2 + 2) t.hist.pop()
+  for (let i = 0; i < t.parts.length; i++) {
+    const p = t.hist[Math.min(t.hist.length - 1, (i + 1) * 2)]
+    Transform.getMutable(t.parts[i]).position = p
+  }
+}
+
+function recolorTrail(t: Trail, m: MatDef) {
+  for (const p of t.parts) applyMat(p, m)
+}
+
+function removeTrail(t: Trail) {
+  for (const p of t.parts) engine.removeEntity(p)
+}
+
 // ---------------------------------------------------------------- fragments on the ground
 
-type Fragment = { e: Entity; kind: FragKind; pos: Vector3; t: number; life: number }
+type Fragment = { e: Entity; kind: FragKind; pos: Vector3; t: number }
 const fragments: Fragment[] = []
-const MAX_FRAGMENTS = 16
+const MAX_FRAGMENTS = 14
 
 function fragMat(kind: FragKind): MatDef {
-  return kind === 'crystal' ? M.crystalCyan : kind === 'seed' ? M.seed : M.rock
+  return kind === 'crystal' ? M.crystalCyan : M.rock
 }
 
 function makeFragMesh(kind: FragKind, pos: Vector3, parent?: Entity): Entity {
-  if (kind === 'seed') return spawn({ shape: 'sphere', pos, scale: 0.7, m: M.seed, parent })
   if (kind === 'crystal') return spawn({ shape: 'box', pos, scale: v(0.45, 0.8, 0.45), euler: [30, 0, 30], m: M.crystalCyan, parent })
   return spawn({ shape: 'box', pos, scale: v(0.75, 0.6, 0.65), euler: [20, 30, 10], m: M.rock, parent })
 }
@@ -32,7 +58,7 @@ export function spawnFragment(kind: FragKind, at: Vector3, pop = false) {
     if (old) engine.removeEntity(old.e)
   }
   const e = makeFragMesh(kind, v(p.x, y, p.z))
-  fragments.push({ e, kind, pos: v(p.x, y, p.z), t: pop ? -0.4 : rand(0, 5), life: 60 })
+  fragments.push({ e, kind, pos: v(p.x, y, p.z), t: pop ? -0.4 : rand(0, 5) })
 }
 
 export function nearestFragment(p: Vector3, reach = 2.6): Fragment | null {
@@ -54,17 +80,13 @@ export function takeFragment(f: Fragment) {
   engine.removeEntity(f.e)
 }
 
-export function fragmentCount() {
-  return fragments.length
-}
-
 // ---------------------------------------------------------------- carried fragment visual
 
 let carryEntity: Entity | null = null
 let carryKind: FragKind | null = null
 let carryGlow = false
 
-export function updateCarryVisual(dt: number) {
+function updateCarryVisual() {
   const want = G.carry ? G.carry.kind : null
   if (want !== carryKind) {
     if (carryEntity) engine.removeEntity(carryEntity)
@@ -79,7 +101,7 @@ export function updateCarryVisual(dt: number) {
     const t = Transform.getMutable(carryEntity)
     t.position = v(0.65, 2.0 + Math.sin(G.now * 4) * 0.1, 0.1)
     t.rotation = Quaternion.fromEulerDegrees(G.now * 90, G.now * 140, 0)
-    const glow = G.energy >= CFG.enhanceCost && G.carry?.kind !== 'seed'
+    const glow = G.energy >= CFG.enhanceCost
     if (glow !== carryGlow) {
       carryGlow = glow
       applyMat(carryEntity, glow ? M.crystalGold : fragMat(carryKind!))
@@ -101,6 +123,7 @@ type PProj = {
   armour: number
   enhanced: boolean
   life: number
+  trail: Trail
 }
 const pprojs: PProj[] = []
 
@@ -120,7 +143,6 @@ function assistTarget(from: Vector3, dir: Vector3, maxAngle: number): BossTarget
     if (t.id === 'body') continue
     const to = Vector3.normalize(Vector3.subtract(t.pos, eye))
     const a = (Math.acos(Math.max(-1, Math.min(1, Vector3.dot(to, dir)))) * 180) / Math.PI
-    // prefer high-priority targets slightly
     const score = a - t.priority * 3
     if (score < bestA) {
       bestA = score
@@ -137,7 +159,7 @@ export function throwCarried() {
   const dir = camForward()
   const kind = G.carry.kind
   let enhanced = false
-  if (kind !== 'seed' && G.energy >= CFG.enhanceCost) {
+  if (G.energy >= CFG.enhanceCost) {
     enhanced = true
     G.energy -= CFG.enhanceCost
   }
@@ -152,44 +174,58 @@ export function throwCarried() {
     vel: Vector3.scale(dir, speed),
     speed,
     target: tgt ? tgt.id : null,
-    dmg: kind === 'seed' ? CFG.dmgSeed : enhanced ? CFG.dmgEnhanced : CFG.dmgFragment,
+    dmg: enhanced ? CFG.dmgEnhanced : CFG.dmgFragment,
     armour: enhanced ? 2 : 1,
     enhanced,
-    life: 2.2
+    life: 2.2,
+    trail: makeTrail(from, 4, enhanced ? 0.45 : 0.3, enhanced ? M.trailGold : M.dust)
   })
   G.carry = null
   G.stats.throws++
   sfx('throw', 0.9, enhanced ? 0.85 : 1)
+  flash(from, 0.9, enhanced ? M.goldGlow : M.dust, 0.15)
 }
 
 export function fireDischarge() {
   const pt = Transform.get(engine.PlayerEntity)
   const from = v(pt.position.x, pt.position.y + 1.4, pt.position.z)
   const dir = camForward()
-  const tgt = assistTarget(from, dir, 60)
+  const tgt = assistTarget(from, dir, 70)
   const e = spawn({ shape: 'sphere', pos: from, scale: 0.9, m: M.projReflect })
-  pprojs.push({ e, kind: 'bolt', pos: from, vel: Vector3.scale(dir, 34), speed: 34, target: tgt ? tgt.id : 'core', dmg: CFG.dmgDischarge, armour: 1, enhanced: true, life: 2 })
+  pprojs.push({
+    e,
+    kind: 'bolt',
+    pos: from,
+    vel: Vector3.scale(dir, 34),
+    speed: 34,
+    target: tgt ? tgt.id : 'core',
+    dmg: CFG.dmgDischarge,
+    armour: 1,
+    enhanced: true,
+    life: 2,
+    trail: makeTrail(from, 6, 0.6, M.trailBlue)
+  })
   G.stats.discharges++
   G.stats.counters++
   sfx('discharge')
   flash(from, 2.4, M.projReflect, 0.3)
 }
 
-function launchReflect(at: Vector3, ultimate: boolean) {
+function launchReflect(at: Vector3, ultimate: boolean, oldTrail: Trail) {
   const e = spawn({ shape: 'sphere', pos: at, scale: ultimate ? 3.2 : 1.6, m: M.projReflect })
-  const targets = bossTargets()
-  const shield = targets.find((t) => t.id === 'shield')
+  recolorTrail(oldTrail, M.trailBlue)
   pprojs.push({
     e,
     kind: ultimate ? 'ultimate' : 'reflect',
     pos: v(at.x, at.y, at.z),
     vel: v(0, 6, 0),
     speed: ultimate ? 26 : 32,
-    target: shield ? 'shield' : 'core',
+    target: 'core',
     dmg: ultimate ? 999 : CFG.dmgReflect,
     armour: 2,
     enhanced: true,
-    life: 4
+    life: 4,
+    trail: oldTrail
   })
 }
 
@@ -222,11 +258,12 @@ function updatePlayerProjectiles(dt: number) {
     const tr = Transform.getMutable(p.e)
     tr.position = v(p.pos.x, p.pos.y, p.pos.z)
     tr.rotation = Quaternion.fromEulerDegrees(G.now * 720, G.now * 500, 0)
+    updateTrail(p.trail, p.pos)
 
     let done = false
     for (const t of targets) {
       if (segmentHitsSphere(prev, p.pos, t.pos, t.r + (p.target ? 0.6 : 0.3))) {
-        const hk: HitKind = p.kind === 'ultimate' ? 'ultimate' : p.kind === 'reflect' ? 'reflect' : p.kind === 'bolt' ? 'bolt' : p.kind === 'seed' ? 'seed' : 'fragment'
+        const hk: HitKind = p.kind === 'ultimate' ? 'ultimate' : p.kind === 'reflect' ? 'reflect' : p.kind === 'bolt' ? 'bolt' : 'fragment'
         bossTakeHit({ kind: hk, dmg: p.dmg, armour: p.armour, target: t.id, pos: p.pos, enhanced: p.enhanced })
         done = true
         break
@@ -236,8 +273,7 @@ function updatePlayerProjectiles(dt: number) {
       const g = groundHeight(p.pos.x, p.pos.z)
       if (p.pos.y < g + 0.2 || p.life <= 0) {
         done = true
-        // missed fragments land and can be picked up again
-        if (p.kind === 'rock' || p.kind === 'crystal' || p.kind === 'seed') {
+        if (p.kind === 'rock' || p.kind === 'crystal') {
           spawnFragment(p.kind, p.pos)
           burst(v(p.pos.x, g + 0.3, p.pos.z), 4, fragMat(p.kind), 3, 0.25, 4)
           sfx('clank', 0.6)
@@ -246,6 +282,7 @@ function updatePlayerProjectiles(dt: number) {
     }
     if (done) {
       engine.removeEntity(p.e)
+      removeTrail(p.trail)
       pprojs.splice(i, 1)
     }
   }
@@ -253,8 +290,22 @@ function updatePlayerProjectiles(dt: number) {
 
 // ---------------------------------------------------------------- Vorax projectiles
 
-export type BKind = 'small' | 'big' | 'ultimate'
-type BProj = { e: Entity; kind: BKind; pos: Vector3; vel: Vector3; speed: number; homingDist: number; turn: number; life: number; radius: number }
+export type BKind = 'big' | 'ultimate'
+type BProj = {
+  root: Entity
+  parts: Entity[]
+  shell: Entity
+  shards: Entity[]
+  kind: BKind
+  pos: Vector3
+  vel: Vector3
+  speed: number
+  homingDist: number
+  turn: number
+  life: number
+  radius: number
+  trail: Trail
+}
 const bprojs: BProj[] = []
 let onUltimateMissed: (() => void) | null = null
 
@@ -262,29 +313,38 @@ export function setUltimateMissHandler(fn: () => void) {
   onUltimateMissed = fn
 }
 
+/** A layered energy orb: hot core + translucent shell + orbiting crystal shards + trail. */
 export function fireBossProjectile(kind: BKind, from: Vector3) {
-  const radius = kind === 'small' ? 0.55 : kind === 'big' ? 1.3 : 2.6
-  const e = spawn({ shape: 'sphere', pos: from, scale: radius * 2, m: kind === 'small' ? M.projSmall : kind === 'big' ? M.projBig : M.projUltimate })
+  const radius = kind === 'big' ? 1.2 : 2.6
+  const root = spawn({ pos: from })
+  const core = spawn({ shape: 'sphere', parent: root, scale: radius * 1.4, m: kind === 'big' ? M.projBig : M.projUltimate })
+  const shell = spawn({ shape: 'sphere', parent: root, scale: radius * 2.2, m: kind === 'big' ? M.shellOrange : M.shellViolet })
+  const shards: Entity[] = []
+  for (let i = 0; i < 4; i++) shards.push(spawn({ shape: 'box', parent: root, scale: v(0.25 * radius, 0.6 * radius, 0.25 * radius), m: kind === 'big' ? M.crystalGold : M.vHornHot }))
   const chest = playerChest()
   const dir = Vector3.normalize(Vector3.subtract(chest, from))
-  const speed = kind === 'small' ? 13 : kind === 'big' ? 10 : 8.5
+  const speed = kind === 'big' ? 10 : 8.5
   bprojs.push({
-    e,
+    root,
+    parts: [core],
+    shell,
+    shards,
     kind,
     pos: v(from.x, from.y, from.z),
     vel: Vector3.scale(dir, speed),
     speed,
-    homingDist: kind === 'small' ? 5 : kind === 'big' ? 7 : 9,
-    turn: kind === 'small' ? 1.6 : kind === 'big' ? 2.2 : 1.8,
+    homingDist: kind === 'big' ? 7 : 9,
+    turn: kind === 'big' ? 2.2 : 1.8,
     life: kind === 'ultimate' ? 9 : 6,
-    radius
+    radius,
+    trail: makeTrail(from, 7, radius * 1.3, kind === 'big' ? M.trailOrange : M.trailViolet)
   })
-  sfx('projectile', 0.8, kind === 'small' ? 1.3 : kind === 'big' ? 0.9 : 0.6)
+  sfx('projectile', 0.9, kind === 'big' ? 0.9 : 0.6)
 }
 
 export function playerChest(): Vector3 {
   const pt = Transform.getOrNull(engine.PlayerEntity)
-  if (!pt) return v(32, 1, 10)
+  if (!pt) return v(16, 1, 8)
   return v(pt.position.x, pt.position.y + 1.1, pt.position.z)
 }
 
@@ -300,9 +360,16 @@ function explodeUltimate(at: Vector3) {
   sfx('explosion')
   flash(at, 9, M.projUltimate, 0.6)
   shockRing(v(at.x, groundHeight(at.x, at.z), at.z), 1, 9, 0.7, M.shock, 0.6, 1)
-  burst(at, 16, M.projSmall, 9, 0.5, 9)
+  burst(at, 16, M.vHornHot, 9, 0.5, 9)
   if (pt && Vector3.distance(v(pt.position.x, pt.position.y + 1, pt.position.z), at) < 4.8) hurtPlayer('pulse', at)
   if (onUltimateMissed) onUltimateMissed()
+}
+
+function removeBProj(b: BProj) {
+  for (const s of b.shards) engine.removeEntity(s)
+  for (const p of b.parts) engine.removeEntity(p)
+  engine.removeEntity(b.shell)
+  engine.removeEntity(b.root)
 }
 
 function updateBossProjectiles(dt: number) {
@@ -321,42 +388,45 @@ function updateBossProjectiles(dt: number) {
     }
     const prev = v(b.pos.x, b.pos.y, b.pos.z)
     b.pos = Vector3.add(b.pos, Vector3.scale(b.vel, dt))
-    const tr = Transform.getMutable(b.e)
-    tr.position = v(b.pos.x, b.pos.y, b.pos.z)
-    const pulse = b.radius * 2 * (1 + Math.sin(G.now * 20) * 0.08)
-    tr.scale = v(pulse, pulse, pulse)
+    Transform.getMutable(b.root).position = v(b.pos.x, b.pos.y, b.pos.z)
+    const ps = b.radius * 2.2 * (1 + Math.sin(G.now * 22) * 0.1)
+    Transform.getMutable(b.shell).scale = v(ps, ps, ps)
+    for (let k = 0; k < b.shards.length; k++) {
+      const a = G.now * 6 + (k * Math.PI) / 2
+      const tr = Transform.getMutable(b.shards[k])
+      tr.position = v(Math.cos(a) * b.radius * 1.5, Math.sin(a * 1.3) * b.radius * 0.6, Math.sin(a) * b.radius * 1.5)
+      tr.rotation = Quaternion.fromEulerDegrees(G.now * 300, G.now * 200 + k * 40, 0)
+    }
+    updateTrail(b.trail, b.pos)
 
     const near = closestOnSegment(prev, b.pos, chest)
     let resolved = false
-    // Volt field interception
+    let keepTrail = false
     if (fieldActive && near < b.radius + 1.6) {
       const perfectStart = b.kind === 'ultimate' ? 0.12 : CFG.perfectStart
       const perfectEnd = b.kind === 'ultimate' ? 0.78 : CFG.perfectEnd
       const perfect = age >= perfectStart && age <= perfectEnd
       markFormUsed('volt')
-      if (b.kind === 'small') {
-        addEnergy(8)
-        G.stats.absorbs++
-        sfx('absorb')
-        popup(v(b.pos.x, b.pos.y + 0.8, b.pos.z), 'ABSORBED +8', Color4.fromHexString('#9FE8FF'), 2.6)
-        flash(b.pos, 1.4, M.voltPerfect, 0.25)
-        resolved = true
-      } else if (perfect) {
+      if (perfect) {
         G.stats.perfect++
         G.stats.reflections++
         G.stats.counters++
+        addEnergy(15)
         sfx('perfect')
         G.flashWhite = 0.25
         flash(b.pos, 4, M.voltPerfect, 0.35)
+        burst(b.pos, 12, M.projReflect, 7, 0.25, 4, 0.8)
         popup(v(b.pos.x, b.pos.y + 1.4, b.pos.z), 'PERFECT!', Color4.fromHexString('#FFFFFF'), 6, 1.4)
-        launchReflect(b.pos, b.kind === 'ultimate')
+        launchReflect(b.pos, b.kind === 'ultimate', b.trail)
+        keepTrail = true
         if (b.kind === 'ultimate') pip('YES! Ride it home, Moki!', 3, 2.5)
         resolved = true
       } else if (b.kind === 'big') {
-        addEnergy(5)
-        sfx('parry')
-        popup(v(b.pos.x, b.pos.y + 1, b.pos.z), 'BLOCKED', Color4.fromHexString('#9FE8FF'), 3.5)
-        pip('Blocked! Parry a moment later — right as it reaches you — to send it back!', 2, 3.5)
+        addEnergy(10)
+        G.stats.absorbs++
+        sfx('absorb')
+        popup(v(b.pos.x, b.pos.y + 1, b.pos.z), 'ABSORBED +10', Color4.fromHexString('#9FE8FF'), 3.5)
+        pip('Absorbed! Raise the field a heartbeat later — as it touches you — to send it BACK!', 2, 3.5)
         flash(b.pos, 2.5, M.voltField, 0.3)
         resolved = true
       }
@@ -365,8 +435,9 @@ function updateBossProjectiles(dt: number) {
     if (!resolved && near < b.radius + 0.6) {
       if (b.kind === 'ultimate') explodeUltimate(b.pos)
       else {
-        hurtPlayer(b.kind === 'big' ? 'cannon' : 'barrage', b.pos)
-        burst(b.pos, 6, b.kind === 'big' ? M.projBig : M.projSmall, 5, 0.3, 5)
+        hurtPlayer('cannon', b.pos)
+        burst(b.pos, 8, M.projBig, 6, 0.3, 5)
+        flash(b.pos, 3, M.projBig, 0.25)
       }
       resolved = true
     }
@@ -375,16 +446,17 @@ function updateBossProjectiles(dt: number) {
       if (b.pos.y < g + b.radius * 0.5 || b.life <= 0) {
         if (b.kind === 'ultimate') explodeUltimate(v(b.pos.x, g + 1, b.pos.z))
         else {
-          burst(v(b.pos.x, g + 0.3, b.pos.z), 5, b.kind === 'big' ? M.projBig : M.projSmall, 4, 0.3, 4)
-          sfx('impact', 0.5, 1.3)
-          // projectiles that miss leave a little debris to throw back
-          if (b.kind === 'big') spawnFragment('crystal', v(b.pos.x, 0, b.pos.z))
+          burst(v(b.pos.x, g + 0.3, b.pos.z), 8, M.projBig, 5, 0.3, 5)
+          shockRing(v(b.pos.x, g, b.pos.z), 0.5, 4, 0.4, M.trailOrange, 0.3, 0.5)
+          sfx('impact', 0.6, 1.3)
+          spawnFragment('crystal', v(b.pos.x, 0, b.pos.z))
         }
         resolved = true
       }
     }
     if (resolved) {
-      engine.removeEntity(b.e)
+      removeBProj(b)
+      if (!keepTrail) removeTrail(b.trail)
       bprojs.splice(i, 1)
     }
   }
@@ -396,27 +468,33 @@ export function hasLiveUltimate() {
 
 export function clearCombat() {
   for (const f of fragments.splice(0)) engine.removeEntity(f.e)
-  for (const p of pprojs.splice(0)) engine.removeEntity(p.e)
-  for (const b of bprojs.splice(0)) engine.removeEntity(b.e)
+  for (const p of pprojs.splice(0)) {
+    engine.removeEntity(p.e)
+    removeTrail(p.trail)
+  }
+  for (const b of bprojs.splice(0)) {
+    removeBProj(b)
+    removeTrail(b.trail)
+  }
 }
 
 export function clearBossProjectiles() {
   for (const b of bprojs.splice(0)) {
-    burst(b.pos, 4, M.projSmall, 3, 0.3, 3)
-    engine.removeEntity(b.e)
+    burst(b.pos, 4, M.projBig, 3, 0.3, 3)
+    removeBProj(b)
+    removeTrail(b.trail)
   }
 }
 
 export function combatSystem(dt: number) {
   for (const f of fragments) {
     f.t += dt
-    f.life -= dt
     const tr = Transform.getMutable(f.e)
     const popUp = f.t < 0 ? Math.sin(((f.t + 0.4) / 0.4) * Math.PI) * 1.2 : 0
     tr.position = v(f.pos.x, f.pos.y + Math.sin(f.t * 2.5) * 0.12 + popUp, f.pos.z)
     tr.rotation = Quaternion.fromEulerDegrees(20, f.t * 60, 10)
   }
-  updateCarryVisual(dt)
+  updateCarryVisual()
   updatePlayerProjectiles(dt)
   updateBossProjectiles(dt)
 }

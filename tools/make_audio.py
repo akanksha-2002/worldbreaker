@@ -346,6 +346,8 @@ def sfx():
     S['start'] = mix(kick(0.6, 100, 30), at(brass(note(nn('D4')), 0.3), 0.0, int(SR * 0.8)), at(brass(note(nn('A4')), 0.5), 0.15, int(SR * 0.8)))
     d = 0.4
     S['clank'] = mix(osc(1400, d, 'square') * env(int(SR * d), 0.001, 0.15) * 0.3, osc(2100, d) * env(int(SR * d), 0.001, 0.25) * 0.4, hp(noise(d), 2000) * env(int(SR * d), 0.001, 0.05) * 0.5)
+    for k in ('transform_bloom', 'seed', 'shield_up', 'shield_break', 'swoosh'):
+        S.pop(k, None)
     for k, x in S.items():
         write(k, x, 'ogg', 0.85)
     print(f'{len(S)} sound effects')
@@ -548,13 +550,14 @@ def wrap_loop(x, seconds):
     return out
 
 
-LOOPS = {'title': (84, 8), 'phase1': (120, 16), 'phase2': (140, 16), 'phase3': (150, 16), 'pulse': (72, 6)}
+LOOPS = {'title': (84, 8), 'phase1': (120, 16), 'phase2': (150, 16), 'pulse': (72, 6)}
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
     sfx()
-    for name, fn in [('title', music_title), ('phase1', music_phase1), ('phase2', music_phase2), ('phase3', music_phase3),
+    # phase II uses the choir/brass 'Worldbreaker' theme
+    for name, fn in [('title', music_title), ('phase1', music_phase1), ('phase2', music_phase3),
                      ('pulse', music_pulse), ('victory', music_victory)]:
         x = fn()
         if name in LOOPS:

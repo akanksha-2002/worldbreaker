@@ -11,12 +11,10 @@ export const SFX = [
   'armour_break',
   'transform_titan',
   'transform_volt',
-  'transform_bloom',
   'parry',
   'perfect',
   'absorb',
   'purify',
-  'seed',
   'roar',
   'roar_big',
   'stomp',
@@ -24,13 +22,10 @@ export const SFX = [
   'warn',
   'projectile',
   'charge',
-  'swoosh',
   'breath',
   'hurt',
   'heal',
   'shard',
-  'shield_up',
-  'shield_break',
   'discharge',
   'pulse_charge',
   'explosion',
@@ -41,7 +36,7 @@ export const SFX = [
 ] as const
 export type SfxName = (typeof SFX)[number]
 
-export const MUSIC = ['title', 'phase1', 'phase2', 'phase3', 'pulse', 'victory'] as const
+export const MUSIC = ['title', 'phase1', 'phase2', 'pulse', 'victory'] as const
 export type MusicName = (typeof MUSIC)[number]
 
 const sfxEntities = new Map<string, Entity[]>()
@@ -51,8 +46,7 @@ let currentMusic: MusicName | null = null
 const musicVolume: Record<MusicName, number> = {
   title: 0.45,
   phase1: 0.5,
-  phase2: 0.5,
-  phase3: 0.55,
+  phase2: 0.55,
   pulse: 0.6,
   victory: 0.6
 }

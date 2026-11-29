@@ -1,16 +1,15 @@
 // Global encounter state shared by every module (local to each visitor).
 import { Vector3 } from '@dcl/sdk/math'
 
-export type Form = 'titan' | 'volt' | 'bloom'
+export type Form = 'titan' | 'volt'
 export type Mode = 'title' | 'fight' | 'victory' | 'defeat'
-export type FragKind = 'rock' | 'crystal' | 'seed'
+export type FragKind = 'rock' | 'crystal'
 
 export const CFG = {
   maxHearts: 6,
   maxEnergy: 100,
-  bossMaxHp: 200,
-  phase2At: 140,
-  phase3At: 60,
+  bossMaxHp: 150,
+  phase2At: 90,
   pulseAt: 20,
   maxTime: 285,
   formCooldown: 0.5,
@@ -19,22 +18,20 @@ export const CFG = {
   parryDuration: 0.8,
   perfectStart: 0.25,
   perfectEnd: 0.55,
-  bloomCooldown: 3,
-  bloomRadius: 4.5,
+  purifyRadius: 5.5,
   immunity: 1,
   corruptionTick: 2,
-  dmgSmash: 12,
+  dmgSmash: 10,
   dmgFragment: 20,
   dmgEnhanced: 30,
   dmgReflect: 30,
   dmgDischarge: 25,
-  dmgSeed: 20,
   enhanceCost: 30,
   dischargeCost: 30
 }
 
-export const SPAWN = Vector3.create(32, 0.2, 7)
-export const SPAWN_LOOK = Vector3.create(32, 3, 40)
+export const SPAWN = Vector3.create(16, 0.2, 5)
+export const SPAWN_LOOK = Vector3.create(16, 3, 32)
 
 export type Carry = { kind: FragKind; enhanced: boolean } | null
 
@@ -48,10 +45,7 @@ export const G = {
   formCd: 0,
   smashCd: 0,
   parryCd: 0,
-  bloomCd: 0,
   carry: null as Carry,
-  seedProgress: 0,
-  seedsWaiting: 0,
   invuln: 0,
   hurtFlash: 0,
   healFlash: 0,
@@ -59,10 +53,8 @@ export const G = {
   // boss mirror for HUD
   bossHp: CFG.bossMaxHp,
   phase: 1,
-  bossLabel: 'VORAX — THE GUARDIAN',
+  bossLabel: 'VORAX — THE WORLD DEVOURER',
   armour: 4, // remaining armour integrity (phase 1)
-  shieldHits: 0, // hits landed on shield (phase 2)
-  shieldUp: false,
   coreExposed: false,
   pulseCountdown: 0,
   // UI messages
@@ -84,7 +76,7 @@ export const G = {
     counters: 0,
     smashes: 0,
     throws: 0,
-    formsUsed: { titan: false, volt: false, bloom: false } as Record<Form, boolean>
+    formsUsed: { titan: false, volt: false } as Record<Form, boolean>
   },
   result: null as null | {
     time: number
@@ -112,7 +104,7 @@ export function resetStats() {
     counters: 0,
     smashes: 0,
     throws: 0,
-    formsUsed: { titan: false, volt: false, bloom: false }
+    formsUsed: { titan: false, volt: false }
   }
 }
 
