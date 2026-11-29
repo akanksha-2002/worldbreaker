@@ -77,17 +77,18 @@ export function buildLights() {
     [A.minX - 0.9, A.maxZ + 0.9],
     [A.maxX + 0.9, A.maxZ + 0.9]
   ])
-    point(v(x, 8.6, z), Color3.create(1, 0.55, 0.22), 14000, 18)
-  coreLight = point(v(0, -40, 0), Color3.create(1, 0.4, 0.12), 22000, 16)
+    point(v(x, 8.6, z), Color3.create(1, 0.4, 0.15), 8000, 15)
+  coreLight = point(v(0, -40, 0), Color3.create(1, 0.12, 0.04), 2500, 5)
   flashLight = point(v(0, -40, 0), Color3.create(1, 0.6, 0.3), 0, 22)
-  ballLight = point(v(0, -40, 0), Color3.create(1, 0.45, 0.1), 30000, 14)
+  ballLight = point(v(0, -40, 0), Color3.create(1, 0.3, 0.06), 12000, 9)
 }
 
 /** Vorax's molten heart lights the floor around him; brighter when the core is exposed. */
 export function setCoreLight(pos: Vector3 | null, exposed: boolean, pulse: number) {
   const t = Transform.getMutable(coreLight)
   t.position = pos ?? v(0, -40, 0)
-  LightSource.getMutable(coreLight).intensity = (exposed ? 40000 : 20000) * (0.85 + 0.15 * pulse)
+  // a heartbeat: dim red glow on his chest only (short range), brighter when exposed
+  LightSource.getMutable(coreLight).intensity = (exposed ? 4500 : 1800) * (0.7 + 0.6 * pulse)
 }
 
 /** A brief burst of light (slam impact, reflected ball, armour break). */
@@ -96,7 +97,7 @@ export function lightFlash(pos: Vector3, color: Color3, intensity = 60000, dur =
   t.position = v(pos.x, pos.y + 1.5, pos.z)
   const l = LightSource.getMutable(flashLight)
   l.color = color
-  flashPeak = intensity
+  flashPeak = intensity * 0.45 // keep flashes punchy but not floodlights
   flashDur = dur
   flashT = dur
 }
@@ -114,6 +115,6 @@ export function setBallLight(pos: Vector3 | null, ultimate: boolean) {
   Transform.getMutable(ballLight).position = pos ?? v(0, -40, 0)
   if (!pos) return
   const l = LightSource.getMutable(ballLight)
-  l.color = ultimate ? Color3.create(0.9, 0.3, 1) : Color3.create(1, 0.45, 0.1)
-  l.intensity = 30000 * (0.75 + Math.random() * 0.5)
+  l.color = ultimate ? Color3.create(0.9, 0.3, 1) : Color3.create(1, 0.3, 0.06)
+  l.intensity = 12000 * (0.75 + Math.random() * 0.5)
 }

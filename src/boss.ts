@@ -15,7 +15,9 @@ import { model, playClip, hasModel } from './assets'
 import { setCoreLight, lightFlash, setMood } from './atmosphere'
 import { MeshRenderer } from '@dcl/sdk/ecs'
 import { mat } from './util'
-const CORE_GOLD = mat('#FFC060', { glow: '#FF9A20', ei: 3.5, a: 0.85 })
+const CORE_GOLD = mat('#4A0804', { glow: '#FF2A08', ei: 3 }) // the heart: deep red, not a bulb
+const CORE_HOT = mat('#7A1006', { glow: '#FF3A10', ei: 5 })
+const PLATE_M = mat('#1C1414', { r: 0.9 }) // obsidian slabs over his chest
 
 export type HitKind = 'fragment' | 'reflect' | 'bolt' | 'smash' | 'ultimate'
 export type TargetId = 'plateL' | 'plateR' | 'core' | 'body'
@@ -154,7 +156,7 @@ function buildRig(): Rig {
   const frontLegs = [leg(pivot, v(-2.6, 0.2, 5.6), 4.4, body), leg(pivot, v(2.6, 0.2, 5.6), 4.4, body)]
   // gameplay parts: always primitive so they stay readable on top of any model
   const core = part(pivot, 'sphere', GEO.core, GEO.coreSize, MODEL ? CORE_GOLD : M.vCore, undefined, false)
-  const plates = [part(pivot, 'box', GEO.plateL, GEO.plateSize, M.vArmour, [0, -14, 0], false), part(pivot, 'box', GEO.plateR, GEO.plateSize, M.vArmour, [0, 14, 0], false)]
+  const plates = [part(pivot, 'box', GEO.plateL, GEO.plateSize, MODEL ? PLATE_M : M.vArmour, [0, -14, 0], false), part(pivot, 'box', GEO.plateR, GEO.plateSize, MODEL ? PLATE_M : M.vArmour, [0, 14, 0], false)]
   if (MODEL && hasModel('rockChunk')) {
     // armour plates become basalt slabs (the molten wall model) bolted over his chest
     for (const pl of plates) {
@@ -289,36 +291,31 @@ function buildPresence(root: Entity) {
 // Glowing eyes, measured on the model's face (model-local units; the face sits right of centre)
 const EYE_SPOTS = [v(0.62, 0.63, 2.1), v(0.28, 0.63, 2.08)]
 const eyeEnts: Entity[] = []
-const EYE_HALO = mat('#FF7A1A', { glow: '#FF5A00', ei: 3, a: 0.45 })
+const EYE_HALO = mat('#FF2A0A', { glow: '#FF1A00', ei: 2.5, a: 0.3 })
 function addEyes(m: Entity) {
   for (const p of EYE_SPOTS) {
-    const e = spawn({ shape: 'sphere', parent: m, pos: p, scale: v(0.12, 0.08, 0.06), m: M.vEye })
-    spawn({ shape: 'sphere', parent: e, scale: v(2.2, 2.4, 1.6), m: EYE_HALO })
+    const e = spawn({ shape: 'sphere', parent: m, pos: p, scale: v(0.12, 0.08, 0.06), m: M.vEyeAngry })
+    spawn({ shape: 'sphere', parent: e, scale: v(1.6, 1.7, 1.3), m: EYE_HALO })
     eyeEnts.push(e)
   }
 }
 // The chest burns like an open furnace: a molten glow around the heart plus rising embers
-let furnace: Entity | null = null
-const FURNACE_M = mat('#FF6A1A', { glow: '#FF4A00', ei: 4, a: 0.38 })
-const FURNACE_HOT = mat('#FFC060', { glow: '#FFB030', ei: 5, a: 0.5 })
 function addChestFurnace(core: Entity) {
-  furnace = spawn({ shape: 'sphere', parent: core, scale: 1.9, m: FURNACE_M })
-  spawn({ shape: 'sphere', parent: furnace, scale: 0.62, m: FURNACE_HOT })
   const embers = spawn({ parent: core })
   ParticleSystem.create(embers, {
     texture: SPARK_TEX,
     blendMode: PBParticleSystem_BlendMode.PSB_ADD,
     simulationSpace: PBParticleSystem_SimulationSpace.PSS_WORLD,
-    rate: 35,
-    lifetime: 1.4,
-    maxParticles: 60,
+    rate: 18,
+    lifetime: 1.2,
+    maxParticles: 30,
     initialSize: { start: 0.12, end: 0.28 },
     sizeOverTime: { start: 1, end: 0 },
     initialVelocitySpeed: { start: 0.5, end: 1.6 },
     gravity: -1.2,
-    initialColor: { start: Color4.create(1, 0.8, 0.3, 1), end: Color4.create(1, 0.35, 0.05, 1) },
-    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(1, 0.2, 0, 0) },
-    shape: ParticleSystem.Shape.Sphere({ radius: 0.6 })
+    initialColor: { start: Color4.create(1, 0.35, 0.08, 1), end: Color4.create(0.9, 0.12, 0.03, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(0.6, 0.05, 0, 0) },
+    shape: ParticleSystem.Shape.Sphere({ radius: 0.45 })
   })
 }
 let mouthFx: Entity | null = null
@@ -361,17 +358,13 @@ function updatePresence() {
   const angry = B.state === 'attack' && B.sub === 'warn'
   const k = (angry ? 1.5 : 1) * (0.9 + 0.1 * Math.sin(G.now * 9))
   for (const e of eyeEnts) Transform.getMutable(e).scale = v(0.12 * k, 0.08 * k, 0.06 * k)
-  if (furnace) {
-    // a slow heartbeat; racing and bigger once the core is exposed
-    const beat = Math.pow(Math.max(0, Math.sin(G.now * (G.coreExposed ? 7 : 3.2))), 3)
-    const f = (G.coreExposed ? 2.4 : 1.8) + beat * 0.45
-    Transform.getMutable(furnace).scale = v(f, f, f)
-  }
   if ((B.state === 'idle' || B.state === 'move') && B.downUntil === 0 && G.now > nextGrowl) {
     if (nextGrowl > 0) growl()
     nextGrowl = G.now + 7 + Math.random() * 5
   }
-  setCoreLight(bossCorePos(), G.coreExposed, Math.sin(G.now * (G.coreExposed ? 8 : 3)))
+  const cp = bossCorePos()
+  const fw = forwardFromYaw(B.yaw)
+  setCoreLight(v(cp.x + fw.x * 1.2 * B.scale, cp.y, cp.z + fw.z * 1.2 * B.scale), G.coreExposed, Math.pow(Math.max(0, Math.sin(G.now * (G.coreExposed ? 7 : 3.2))), 3))
   for (const u of unscaled) {
     const k = u.size / B.scale
     Transform.getMutable(u.e).scale = v(k, k, k)
@@ -1184,7 +1177,7 @@ function updatePulse(dt: number) {
     B.jawTarget = 38
     banner('EXTINCTION PULSE', 'Reflect it with Volt — or dodge and strike his heart', 3.2)
     pip('MOKI! SEND IT BACK! Become Volt and parry as it reaches you!', 4, 4.5)
-    applyMat(R.core, M.vCoreHot)
+    applyMat(R.core, MODEL ? CORE_HOT : M.vCoreHot)
     flareCrystals(true)
     G.pulseCountdown = 4
   }
@@ -1280,7 +1273,7 @@ function updateDying(dt: number) {
     B.pitchTarget = 5
     B.headPitchTarget = 40
     B.jawTarget = 0
-    applyMat(R.core, M.vCoreHot)
+    applyMat(R.core, MODEL ? CORE_HOT : M.vCoreHot)
     for (const e of R.eyes) applyMat(e, M.white)
   }
   if (B.stage === 1 && B.t > 1.2) {
@@ -1376,7 +1369,7 @@ export function resetBoss() {
   for (let i = 0; i < 2; i++) {
     setVisible(R.plates[i], true)
     setVisible(R.plateTrim[i], true)
-    applyMat(R.plates[i], M.vArmour)
+    applyMat(R.plates[i], MODEL ? PLATE_M : M.vArmour)
   }
   for (const c of R.cracks) {
     setVisible(c, false)
@@ -1394,7 +1387,8 @@ export function resetBoss() {
   if (R.model2) setVisible(R.model2, false)
   for (const o of R.orbit) setVisible(o, !MODEL)
   for (const e of R.eyes) applyMat(e, M.vEye)
-  applyMat(R.core, M.vCore)
+  for (const e of eyeEnts) applyMat(e, M.vEyeAngry)
+  applyMat(R.core, MODEL ? CORE_GOLD : M.vCore)
   hideTelegraph()
   hideLane()
   hideCracks()

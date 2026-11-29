@@ -69,7 +69,7 @@ function fragMat(kind: FragKind): MatDef {
 
 /** Throwable terrain fragment: a basalt chunk (the molten wall model) or a primitive fallback. */
 function makeFragMesh(kind: FragKind, pos: Vector3, parent?: Entity): Entity {
-  if (kind === 'rock' && hasModel('stoneBlock')) {
+  if (hasModel('stoneBlock')) {
     const holder = spawn({ pos, scale: v(0.95, 0.95, 0.95), euler: [rand(-15, 15), rand(0, 360), rand(-15, 15)], parent })
     model('stoneBlock', holder)
     return holder
@@ -155,11 +155,11 @@ function updateCarryVisual() {
     // held low over the right shoulder so it never blocks the camera
     t.position = v(0.55, 1.75 + Math.sin(G.now * 4) * 0.06, -0.15)
     t.rotation = Quaternion.fromEulerDegrees(G.now * 90, G.now * 140, 0)
-    t.scale = carryKind === 'crystal' ? v(0.25, 0.45, 0.25) : hasModel('stoneBlock') ? v(0.5, 0.5, 0.5) : v(0.4, 0.32, 0.35)
+    t.scale = hasModel('stoneBlock') ? v(0.5, 0.5, 0.5) : carryKind === 'crystal' ? v(0.25, 0.45, 0.25) : v(0.4, 0.32, 0.35)
     const glow = G.energy >= CFG.enhanceCost
     if (glow !== carryGlow) {
       carryGlow = glow
-      if (!(carryKind === 'rock' && hasModel('stoneBlock'))) applyMat(carryEntity, glow ? M.crystalGold : fragMat(carryKind!))
+      if (!hasModel('stoneBlock')) applyMat(carryEntity, glow ? M.crystalGold : fragMat(carryKind!))
     }
   }
 }
@@ -243,7 +243,7 @@ export function throwCarried(charged = false) {
     lightFlash(from, Color3.create(1, 0.75, 0.35), 30000, 0.25)
   }
   if (enhanced) {
-    if (kind === 'rock' && hasModel('stoneBlock')) spawn({ shape: 'sphere', parent: e, scale: 1.4, m: M.trailGold })
+    if (hasModel('stoneBlock')) spawn({ shape: 'sphere', parent: e, scale: 1.4, m: M.trailGold })
     else applyMat(e, M.crystalGold)
   }
   const speed = charged ? 40 : 32

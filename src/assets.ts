@@ -51,7 +51,14 @@ export const ASSETS = {
   gauntletVolt: { src: 'assets/models/gauntlet_volt.glb', scale: 0.8, offset: [0, 0, 0], rotation: [0, 0, 0] } as AssetSlot,
   // Moki is supplied but not used: Decentraland can't animate a custom player model (see README)
   // Moki, the hero (tex_mesh_10, stone golem, 6k tris). 0.32 m model -> ~1.7 m, feet on the ground.
-  moki: { src: 'assets/models/moki.glb', scale: 5.3, offset: [0, 0.85, 0] } as AssetSlot,
+  moki: { src: '', scale: 1 } as AssetSlot,
+  // Moki cut into five rigid parts, each with its origin at its joint (shoulder / hip), so the
+  // limbs can swing. 0.32 m model x 5.3 = ~1.7 m.
+  mokiBody: { src: 'assets/models/moki_body.glb', scale: 5.3 } as AssetSlot,
+  mokiArmL: { src: 'assets/models/moki_armL.glb', scale: 5.3 } as AssetSlot,
+  mokiArmR: { src: 'assets/models/moki_armR.glb', scale: 5.3 } as AssetSlot,
+  mokiLegL: { src: 'assets/models/moki_legL.glb', scale: 5.3 } as AssetSlot,
+  mokiLegR: { src: 'assets/models/moki_legR.glb', scale: 5.3 } as AssetSlot,
   // Breakable props / scenery (not used on the jade battlefield)
   crystal: { src: '', scale: 1 } as AssetSlot,
   rock: { src: '', scale: 1 } as AssetSlot,

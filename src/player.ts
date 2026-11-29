@@ -65,30 +65,52 @@ const hands: Hand[] = []
 
 /** One gauntlet per hand: the supplied Titan/Volt GLBs (left hand mirrored by rotation). */
 // ---------------------------------------------------------------- Moki (the hero model replaces the avatar)
+// Moki is five rigid parts (body, two arms, two legs) pivoting at the shoulders and hips.
+// Note: the glTF loader mirrors X, so the model's "L" parts appear on Decentraland's +X side.
+const MS = 5.3 // model scale
+const HIP_Y = 0.85 // the model's origin sits this high above the feet
 let mokiRig: Entity | null = null // follows the player (yaw only)
-let mokiBody: Entity | null = null // bobs, leans and punches
-const MOKI_HANDS = [v(-0.45, 0.62, 0.05), v(0.45, 0.62, 0.05)]
+let mokiBody: Entity | null = null // bobs and leans
+// joints, indexed like `hands`: 0 = Decentraland -X side, 1 = +X side
+const arms: Entity[] = []
+const legs: Entity[] = []
 let lastPos: Vector3 | null = null
 let walkPhase = 0
 let moveAmt = 0
 let punchT = 0
+let punchSide = 1
 let landT = 0
 let wasAir = false
 
+function joint(parent: Entity, gx: number, gy: number, key: 'mokiArmL' | 'mokiArmR' | 'mokiLegL' | 'mokiLegR'): Entity {
+  const j = spawn({ parent, pos: v(-gx * MS, HIP_Y + gy * MS, 0) })
+  model(key, j)
+  return j
+}
+
 function buildMoki(): boolean {
-  if (!hasModel('moki')) return false
+  if (!hasModel('mokiBody')) return false
   // hide the native avatar (and nametag) everywhere in the scene; Moki takes its place
   const area = engine.addEntity()
   Transform.create(area, { position: v(48, 30, 48), scale: v(96, 60, 96) })
   AvatarModifierArea.create(area, { area: v(96, 60, 96), modifiers: [AvatarModifierType.AMT_HIDE_AVATARS], excludeIds: [] })
   mokiRig = spawn({ parent: engine.PlayerEntity })
   mokiBody = spawn({ parent: mokiRig })
-  model('moki', mokiBody)
+  const torso = spawn({ parent: mokiBody, pos: v(0, HIP_Y, 0) })
+  model('mokiBody', torso)
+  arms.push(joint(mokiBody, 0.068, 0.06, 'mokiArmR'), joint(mokiBody, -0.068, 0.06, 'mokiArmL'))
+  legs.push(joint(mokiBody, 0.038, -0.07, 'mokiLegR'), joint(mokiBody, -0.038, -0.07, 'mokiLegL'))
   return true
+}
+
+/** Where a gauntlet sits on Moki's fist, relative to the shoulder joint. */
+function mokiFist(side: number): Vector3 {
+  return v((side ? 1 : -1) * 0.017 * MS, -0.11 * MS, 0.03 * MS)
 }
 
 function mokiPunch() {
   punchT = 1
+  punchSide = 1 - punchSide
 }
 
 function animateMoki(dt: number) {
@@ -99,32 +121,39 @@ function animateMoki(dt: number) {
   lastPos = v(p.x, p.y, p.z)
   if (speed > 30) speed = 0 // teleport
   moveAmt = smooth(moveAmt, Math.min(1, speed / 5), 10, dt)
-  walkPhase += dt * (4 + speed * 1.6)
+  walkPhase += dt * (2 + speed * 1.7)
   const air = isAirborne()
   if (wasAir && !air) landT = 1
   wasAir = air
   landT = Math.max(0, landT - dt * 5)
-  punchT = Math.max(0, punchT - dt * 4)
-  const bob = Math.abs(Math.sin(walkPhase)) * 0.09 * moveAmt
-  const squash = 1 - landT * 0.12
-  const punch = Math.sin(punchT * Math.PI)
+  punchT = Math.max(0, punchT - dt * 3.2)
+  const s = Math.sin(walkPhase)
+  const bob = Math.abs(Math.cos(walkPhase)) * 0.07 * moveAmt
+  const punch = Math.sin(Math.min(1, punchT * 1.4) * Math.PI)
   const tb = Transform.getMutable(mokiBody)
-  tb.position = v(0, bob - landT * 0.08, 0)
-  tb.rotation = Quaternion.fromEulerDegrees(moveAmt * 9 + punch * 16 + (air ? -6 : 0), 0, Math.sin(walkPhase) * 4 * moveAmt)
-  tb.scale = v(1 + landT * 0.06, squash, 1 + landT * 0.06)
-  // fists swing while running and drive forward on a punch
-  for (let i = 0; i < hands.length; i++) {
-    const h = hands[i]
-    const base = MOKI_HANDS[i]
-    const swing = Math.sin(walkPhase + (i ? Math.PI : 0)) * 0.22 * moveAmt
-    const thrust = punch * (i === 1 ? 0.55 : 0.25)
-    Transform.getMutable(h.root).position = v(base.x * (1 - punch * 0.3), base.y + punch * 0.35, base.z + swing + thrust)
+  tb.position = v(0, bob - landT * 0.1, 0)
+  tb.rotation = Quaternion.fromEulerDegrees(moveAmt * 7 + punch * 8 + (air ? -4 : 0), punch * (punchSide ? -14 : 14), s * 3 * moveAmt)
+  tb.scale = v(1 + landT * 0.05, 1 - landT * 0.1, 1 + landT * 0.05)
+  const stride = 34 * moveAmt
+  for (let i = 0; i < legs.length; i++) {
+    const swing = (i ? -1 : 1) * s * stride
+    const tuck = air ? (i ? -28 : 18) : 0
+    Transform.getMutable(legs[i]).rotation = Quaternion.fromEulerDegrees(swing + tuck, 0, 0)
+  }
+  for (let i = 0; i < arms.length; i++) {
+    let pitch = (i ? 1 : -1) * s * 30 * moveAmt + (air ? -35 : 0)
+    let roll = (i ? 1 : -1) * (6 + (air ? 20 : 0))
+    if (i === punchSide && punchT > 0) {
+      pitch = -95 * punch + pitch * (1 - punch)
+      roll *= 1 - punch
+    }
+    Transform.getMutable(arms[i]).rotation = Quaternion.fromEulerDegrees(pitch, 0, roll)
   }
 }
 
 function gauntlet(anchor: AvatarAnchorPointType, left: boolean): Entity[] {
   const root = engine.addEntity()
-  if (mokiBody) Transform.create(root, { parent: mokiBody, position: MOKI_HANDS[left ? 0 : 1] })
+  if (mokiBody) Transform.create(root, { parent: arms[left ? 0 : 1], position: mokiFist(left ? 0 : 1) })
   else {
     Transform.create(root, {})
     AvatarAttach.create(root, { anchorPointId: anchor })

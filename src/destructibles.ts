@@ -104,8 +104,12 @@ function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 
     model(kind, root)
   }
   const rubble = spawn({ parent: root })
-  for (let i = 0; i < 4; i++) {
-    spawn({ shape: 'box', parent: rubble, pos: v(rand(-radius, radius), 0.15, rand(-radius, radius)), scale: v(rand(0.3, 0.7), rand(0.15, 0.35), rand(0.3, 0.6)), euler: [0, rand(0, 90), 0], m: rubbleM })
+  for (let i = 0; i < (hasModel('stoneBlock') ? 3 : 4); i++) {
+    if (hasModel('stoneBlock')) {
+      const k = rand(0.45, 0.7)
+      const h = spawn({ parent: rubble, pos: v(rand(-radius, radius) * 0.7, 0.1, rand(-radius, radius) * 0.7), euler: [rand(-20, 20), rand(0, 360), rand(-20, 20)], scale: v(k, k * 0.6, k) })
+      model('stoneBlock', h)
+    } else spawn({ shape: 'box', parent: rubble, pos: v(rand(-radius, radius), 0.15, rand(-radius, radius)), scale: v(rand(0.3, 0.7), rand(0.15, 0.35), rand(0.3, 0.6)), euler: [0, rand(0, 90), 0], m: rubbleM })
   }
   setVisible(rubble, false)
   const parts: Entity[] = []
@@ -150,8 +154,7 @@ export function buildDestructibles() {
     spots.push({ x, z })
   }
   spots.forEach((s, i) => {
-    if (i % 4 === 3) make('crystal', s.x, s.z, { yaw: rnd() * 360 })
-    else make('rock', s.x, s.z, { yaw: rnd() * 360, size: 0.8 + rnd() * 0.5 })
+    make('rock', s.x, s.z, { yaw: rnd() * 360, size: 0.8 + rnd() * 0.5 })
   })
   // loose scree scattered between them (decoration only)
   {
@@ -186,7 +189,7 @@ function breakIt(d: Destructible, byBoss = false) {
     const a = rand(0, Math.PI * 2)
     spawnFragment(d.kind === 'crystal' ? 'crystal' : 'rock', v(d.pos.x + Math.cos(a) * (d.radius + 0.8), 0, d.pos.z + Math.sin(a) * (d.radius + 0.8)), true)
   }
-  if (d.kind === 'crystal') spawnPickup('shard', v(d.pos.x + rand(-1, 1), 0, d.pos.z + rand(-1, 1)))
+  if (d.kind === 'crystal' || (d.kind === 'rock' && Math.random() < 0.25)) spawnPickup('shard', v(d.pos.x + rand(-1, 1), 0, d.pos.z + rand(-1, 1)))
   if (d.kind === 'container') spawnPickup(d.reward === 'heart' ? 'heart' : 'shard', v(d.pos.x, 0, d.pos.z), d.reward === 'energy' ? 3 : 1)
   if (d.kind === 'wall' && !byBoss) pip('A hidden path! Shortcuts let you slip away from him.', 1, 3)
   if (d.kind === 'rock' && Math.random() < 0.2) spawnPickup('shard', v(d.pos.x, 0, d.pos.z))
@@ -261,7 +264,7 @@ export function spawnPickup(kind: 'shard' | 'heart', at: Vector3, count = 1) {
     const y = groundHeight(x, z) + 0.8
     const e =
       kind === 'shard'
-        ? spawn({ shape: 'box', pos: v(x, y, z), scale: v(0.35, 0.6, 0.35), euler: [45, 0, 45], m: M.crystalGold })
+        ? spawn({ shape: 'sphere', pos: v(x, y, z), scale: 0.42, m: M.crystalGold })
         : spawn({ shape: 'sphere', pos: v(x, y, z), scale: 0.6, m: M.heartfruit })
     pickups.push({ e, kind, pos: v(x, y, z), t: rand(0, 6), life: 30 })
   }
