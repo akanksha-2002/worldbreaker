@@ -13,17 +13,18 @@ import {
   Physics,
   KnockbackFalloff
 } from '@dcl/sdk/ecs'
-import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
+import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { isMobile } from '@dcl/sdk/platform'
 import { M, MatDef, applyMat, spawn, setVisible, v, smooth, groundHeight, SPARK_TEX } from './util'
-import { G, CFG, Form, pip } from './state'
+import { G, CFG, Form, pip, isAirborne } from './state'
+import { lightFlash } from './atmosphere'
 import { burst, disc, flash, popup, shockRing, crater } from './effects'
 import { sfx } from './audio'
 import { smashAt, spawnPickup } from './destructibles'
 import { model } from './assets'
 import { nearestFragment, takeFragment, throwCarried, fireDischarge, spawnFragment } from './combat'
 import { purify } from './corruption'
-import { bossSmash } from './boss'
+import { bossSmash, bossGroundPound } from './boss'
 
 const FORMS: Form[] = ['titan', 'volt']
 const FORM_MAT: Record<Form, [MatDef, MatDef]> = {
@@ -164,6 +165,8 @@ export function resetPlayer() {
   G.parryCd = 0
   fieldAge = 99
   holdStart = -1
+  eHold = -1
+  poundAt = -1
   applyForm('titan', true)
 }
 
@@ -188,6 +191,51 @@ export function hurtPlayer(reason: string, from?: Vector3) {
   else if (G.hearts === 2) pip('Careful, Moki! Smash an energy container for a Heartfruit!', 2, 3)
 }
 
+function releaseE() {
+  if (!G.carry || eHold < 0) return
+  const held = G.now - eHold
+  eHold = -1
+  throwCarried(held >= 0.6)
+  if (held >= 0.6) for (const h of hands) handFx(h.fx, G.form)
+}
+
+function selectForm(f: Form) {
+  if (G.form === f || G.formCd > 0) return
+  applyForm(f)
+  G.formCd = CFG.formCooldown
+}
+
+/** Titan ground pound (jump, then click): a shockwave that rips up chunks and staggers Vorax. */
+function groundPound() {
+  const p = Transform.get(engine.PlayerEntity).position
+  const g = groundHeight(p.x, p.z)
+  const at = v(p.x, g, p.z)
+  shockRing(at, 0.5, 6.5, 0.45, M.titanRing, 0.35, 0.7)
+  shockRing(at, 0.3, 4, 0.3, M.shock, 0.25, 0.5)
+  flash(v(p.x, g + 0.6, p.z), 3.5, M.titan, 0.25)
+  burst(v(p.x, g + 0.3, p.z), 14, M.rock, 8, 0.4, 8)
+  burst(v(p.x, g + 0.2, p.z), 8, M.dust, 5, 0.6, 3, 0.9)
+  crater(at, 1.6, 3)
+  lightFlash(at, Color3.create(1, 0.7, 0.4), 50000, 0.35)
+  sfx('slam', 0.9, 1.25)
+  sfx('extract', 0.8, 0.85)
+  // breaks nearby outcrops and tears up loose chunks around you
+  let hits = 0
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2
+    if (smashAt(v(p.x + Math.cos(a) * 2.5, p.y, p.z + Math.sin(a) * 2.5), 1.2)) hits++
+  }
+  const n = G.carry ? 2 : 3
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + G.now
+    spawnFragment(Math.random() < 0.3 ? 'crystal' : 'rock', v(p.x + Math.cos(a) * 2.2, 0, p.z + Math.sin(a) * 2.2), true)
+  }
+  if (bossGroundPound(p, 6.5)) hits++
+  markFormUsed('titan')
+  if (hits === 0 && G.stats.smashes < 2) pip('GROUND POUND! It tears up chunks all around you — and staggers Vorax if he is close.', 1, 3)
+  G.stats.smashes++
+}
+
 function cycleForm() {
   if (G.formCd > 0) return
   const i = FORMS.indexOf(G.form)
@@ -200,6 +248,13 @@ function primary() {
   const p = pt.position
   if (G.form === 'titan') {
     if (G.smashCd > 0) return
+    if (isAirborne() && poundAt < 0) {
+      // slam down from the jump
+      G.smashCd = 1.1
+      poundAt = G.now + 0.18
+      sfx('transform_titan', 0.6, 1.3)
+      return
+    }
     G.smashCd = CFG.smashCooldown
     const front = Vector3.add(p, Vector3.scale(Vector3.rotate(Vector3.Forward(), pt.rotation), 1.2))
     const hitBoss = bossSmash(p)
@@ -250,9 +305,14 @@ function release() {
   }
 }
 
+let eHold = -1 // time E went down while carrying (charged throw)
+let chargedShown = false
+let poundAt = -1 // pending ground-pound impact time
+
 function interact() {
   if (G.carry) {
-    throwCarried()
+    eHold = G.now
+    chargedShown = false
     return
   }
   const pt = Transform.get(engine.PlayerEntity)
@@ -286,9 +346,24 @@ export function playerSystem(dt: number): { pressedE: boolean } {
 
   if (G.mode === 'fight' || G.mode === 'title') {
     if (inputSystem.isTriggered(InputAction.IA_SECONDARY, PointerEventType.PET_DOWN)) cycleForm()
+    if (inputSystem.isTriggered(InputAction.IA_ACTION_3, PointerEventType.PET_DOWN)) selectForm('titan')
+    if (inputSystem.isTriggered(InputAction.IA_ACTION_4, PointerEventType.PET_DOWN)) selectForm('volt')
   }
   if (G.mode === 'fight') {
     if (pressedE) interact()
+    if (inputSystem.isTriggered(InputAction.IA_PRIMARY, PointerEventType.PET_UP)) releaseE()
+    if (poundAt > 0 && G.now >= poundAt) {
+      poundAt = -1
+      groundPound()
+    }
+    if (G.carry && eHold >= 0 && !chargedShown && G.now - eHold >= 0.6) {
+      chargedShown = true
+      const cp = Transform.get(engine.PlayerEntity).position
+      popup(v(cp.x, cp.y + 2.6, cp.z), 'CHARGED!', Color4.fromHexString('#FFD060'), 3, 0.6)
+      sfx('transform_titan', 0.7, 1.5)
+      for (const h of hands) handFx(h.fx, G.form, 2.5)
+    }
+    if (!G.carry && eHold >= 0) eHold = -1
     if (locked && inputSystem.isTriggered(InputAction.IA_POINTER, PointerEventType.PET_DOWN)) primary()
     if (inputSystem.isTriggered(InputAction.IA_POINTER, PointerEventType.PET_UP)) release()
   }

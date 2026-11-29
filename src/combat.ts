@@ -1,6 +1,7 @@
 // Fragments, throwing, Vorax's projectiles and Volt reflection.
+import { lightFlash } from './atmosphere'
 import { engine, Entity, Transform } from '@dcl/sdk/ecs'
-import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
+import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { M, MatDef, applyMat, spawn, setVisible, v, rand, groundHeight, hdist, clampToArena, ARENA, stoneChunk } from './util'
 import { model, hasModel } from './assets'
 import { G, CFG, FragKind, addEnergy, pip } from './state'
@@ -203,7 +204,7 @@ function facingAssist(from: Vector3, dir: Vector3): BossTarget | null {
   return cos > Math.cos((50 * Math.PI) / 180) && hl < 45 ? t : null
 }
 
-export function throwCarried() {
+export function throwCarried(charged = false) {
   if (!G.carry) return
   const pt = Transform.get(engine.PlayerEntity)
   const from = v(pt.position.x, pt.position.y + 1.9, pt.position.z)
@@ -216,11 +217,17 @@ export function throwCarried() {
   }
   const tgt = assistTarget(from, dir, 32) ?? facingAssist(from, dir)
   const e = makeFragMesh(kind, from)
+  if (charged) {
+    Transform.getMutable(e).scale = Vector3.scale(Transform.get(e).scale, 1.4)
+    spawn({ shape: 'sphere', parent: e, scale: 1.5, m: M.trailGold })
+    lightFlash(from, Color3.create(1, 0.75, 0.35), 30000, 0.25)
+  }
   if (enhanced) {
     if (hasModel('rockChunk')) spawn({ shape: 'sphere', parent: e, scale: 1.6, m: M.trailGold })
     else applyMat(e, M.crystalGold)
   }
-  const speed = 32
+  const speed = charged ? 40 : 32
+  const base = enhanced ? CFG.dmgEnhanced : CFG.dmgFragment
   pprojs.push({
     e,
     kind,
@@ -228,11 +235,11 @@ export function throwCarried() {
     vel: Vector3.scale(dir, speed),
     speed,
     target: tgt ? tgt.id : null,
-    dmg: enhanced ? CFG.dmgEnhanced : CFG.dmgFragment,
-    armour: enhanced ? 2 : 1,
+    dmg: charged ? Math.round(base * 1.6) : base,
+    armour: enhanced || charged ? 2 : 1,
     enhanced,
     life: 2.2,
-    trail: makeTrail(from, 4, enhanced ? 0.45 : 0.3, enhanced ? M.trailGold : M.dust)
+    trail: makeTrail(from, 4, enhanced || charged ? 0.45 : 0.3, enhanced || charged ? M.trailGold : M.dust)
   })
   G.carry = null
   G.stats.throws++
@@ -523,6 +530,7 @@ function updateBossProjectiles(dt: number) {
       const perfect = age >= perfectStart && age <= perfectEnd
       markFormUsed('volt')
       if (perfect) {
+        lightFlash(b.pos, Color3.create(0.4, 0.85, 1), 60000, 0.35)
         G.stats.perfect++
         G.stats.reflections++
         G.stats.counters++

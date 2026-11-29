@@ -1,6 +1,6 @@
 // VORAX, THE WORLD DEVOURER — rig, animation, five attacks, armour, two phases, Extinction Pulse.
 import { engine, Entity, Transform, MeshCollider, Material, MaterialTransparencyMode, ParticleSystem, PBParticleSystem_BlendMode } from '@dcl/sdk/ecs'
-import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
+import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { M, MatDef, applyMat, spawn, setVisible, v, rand, pick, hdist, smooth, angleDiff, yawTo, forwardFromYaw, clamp, groundHeight, P, K, ARENA, SPARK_TEX } from './util'
 import { G, CFG, banner, pip, isAirborne } from './state'
 import { burst, flash, flyInto, popup, shockRing, crater, disc } from './effects'
@@ -12,6 +12,7 @@ import { crushAround } from './destructibles'
 import { corruptArea, corruptCone, absorbAll, setCorruptionRate } from './corruption'
 import { flareCrystals } from './world'
 import { model, playClip, hasModel } from './assets'
+import { setCoreLight, lightFlash, setMood } from './atmosphere'
 import { MeshRenderer } from '@dcl/sdk/ecs'
 import { mat } from './util'
 const CORE_GOLD = mat('#FFC060', { glow: '#FF9A20', ei: 3.5, a: 0.85 })
@@ -283,6 +284,7 @@ function buildPresence(root: Entity) {
 }
 
 function updatePresence() {
+  setCoreLight(bossCorePos(), G.coreExposed, Math.sin(G.now * (G.coreExposed ? 8 : 3)))
   for (const u of unscaled) {
     const k = u.size / B.scale
     Transform.getMutable(u.e).scale = v(k, k, k)
@@ -332,7 +334,10 @@ const B = {
   lastFootstep: 0,
   lastFx: 0,
   stunned: false,
-  clip: ''
+  clip: '',
+  freeze: 0, // hit-stop: the rig holds its pose for a split second when struck
+  downUntil: 0, // knockdown after both plates break
+  comboUsed: false
 }
 
 let telegraph: Entity
@@ -444,6 +449,8 @@ function dealDamage(n: number, at: Vector3, label?: string) {
   const dealt = before - G.bossHp
   G.lastBossDamageAt = G.now
   B.recoil = 1
+  B.freeze = n >= 25 ? 0.2 : 0.1
+  lightFlash(at, Color3.create(1, 0.6, 0.25), n >= 25 ? 70000 : 35000, 0.3)
   if (n >= 25) {
     B.stagger = 1
     sfx('roar', 0.8, 1.25)
@@ -493,8 +500,11 @@ export function bossTakeHit(h: Hit) {
     G.armour = B.plates[0] + B.plates[1]
     const at = pivotToWorld(i === 0 ? GEO.plateL : GEO.plateR)
     B.recoil = 0.8
+    B.freeze = 0.12
     G.lastBossDamageAt = G.now
     if (B.plates[i] <= 0) {
+      B.freeze = 0.22
+      lightFlash(at, Color3.create(1, 0.8, 0.45), 80000, 0.4)
       setVisible(R.plates[i], false)
       setVisible(R.plateTrim[i], false)
       sfx('armour_break')
@@ -513,8 +523,9 @@ export function bossTakeHit(h: Hit) {
       G.coreExposed = true
       sfx('roar', 1, 0.9)
       B.stagger = 1.3
+      knockdown(6)
       pip('His heart is exposed! Hit that glowing core with everything!', 3, 3.5)
-      banner('CORE EXPOSED', 'Throw fragments — or smash it up close', 2.2)
+      banner('VORAX IS DOWN!', 'His core is exposed — smash it or throw everything!', 2.4)
     } else if (B.plates[i] > 0) pip('It cracked! Hit that plate again!', 1, 2.5)
     else pip('One plate down! Break the other one!', 2, 2.8)
     return
@@ -528,6 +539,41 @@ function clank(at: Vector3, text: string) {
 }
 
 /** Titan smash near Vorax. Returns true if the smash connected with the boss. */
+/** Knocked flat: he slumps forward, dizzy, and can't attack for `dur` seconds. */
+function knockdown(dur: number) {
+  hideTelegraph()
+  hideLane()
+  hideCracks()
+  B.attack = null
+  B.walking = false
+  B.state = 'idle'
+  B.t = dur
+  B.downUntil = G.now + dur
+  B.stunned = true
+  B.pitchTarget = -26
+  B.headPitchTarget = 28
+  B.jawTarget = 20
+  for (const s of R.stars) setVisible(s, true)
+  B.shake = 1
+  sfx('stomp', 1, 0.6)
+  setClip('hit')
+}
+
+/** Titan's ground pound: a shockwave that staggers him if he's close, or hurts an exposed core. */
+export function bossGroundPound(p: Vector3, radius: number): boolean {
+  if (!bossVisible() || B.state === 'intro' || B.state === 'transition' || B.state === 'dying') return false
+  if (hdist(p, B.pos) > radius + 2.6 * B.scale) return false
+  const core = bossCorePos()
+  if (G.phase === 1 && !G.coreExposed) {
+    B.stagger = Math.max(B.stagger, 0.7)
+    B.freeze = 0.1
+    popup(v(core.x, core.y + 2, core.z), 'STAGGERED!', Color4.fromHexString('#FFC070'), 4.5)
+    return true
+  }
+  bossTakeHit({ kind: 'smash', dmg: Math.round(CFG.dmgSmash * 1.5), armour: 0, target: 'core', pos: core, enhanced: false })
+  return true
+}
+
 export function bossSmash(playerPos: Vector3): boolean {
   if (!bossVisible()) return false
   const core = bossCorePos()
@@ -721,11 +767,27 @@ function actAttack(a: Attack) {
       B.sinceCannon = 0
       // below half health he spits a second rolling ball
       if (G.bossHp <= 55) delayed.push({ t: 0.8, fn: () => bossVisible() && B.state === 'attack' && fireBossProjectile('big', mouthPos()) })
+      if (G.bossHp <= 40) delayed.push({ t: 1.6, fn: () => bossVisible() && B.state === 'attack' && fireBossProjectile('big', mouthPos()) })
       break
   }
 }
 
 function recoverAttack(a: Attack) {
+  // Phase II combos: a slam chains straight into a charge, breath into a cannon shot
+  if (G.phase === 2 && !B.comboUsed && (a === 'slam' || a === 'breath') && Math.random() < 0.6) {
+    const pt = Transform.getOrNull(engine.PlayerEntity)
+    const far = pt ? hdist(pt.position, B.pos) > 9 : true
+    const next: Attack = a === 'slam' ? (far ? 'charge' : 'cannon') : 'cannon'
+    B.comboUsed = true
+    hideTelegraph()
+    hideCracks()
+    B.last = a
+    beginAttack(next)
+    B.t *= 0.7
+    const c = bossCorePos()
+    popup(v(c.x, c.y + 3, c.z), 'COMBO!', Color4.fromHexString('#FF7040'), 5)
+    return
+  }
   B.sub = 'recover'
   B.t = TIMING[a].rec * (G.phase === 2 ? 0.8 : 1)
   B.pitchTarget = 8
@@ -748,6 +810,7 @@ function endAttack() {
   B.attacksDone++
   B.attacksSinceMove++
   B.sinceCannon++
+  B.comboUsed = false
   B.stunned = false
   for (const s of R.stars) setVisible(s, false)
   B.state = 'idle'
@@ -818,6 +881,7 @@ function updateAttack(dt: number) {
         burst(v(at.x, at.y + 0.5, at.z), 18, M.rock, 10, 0.55, 9)
         burst(v(at.x, at.y + 0.3, at.z), 8, M.dust, 7, 0.6, 3, 1)
         flash(v(at.x, at.y + 0.5, at.z), 6, M.shock, 0.3)
+        lightFlash(at, G.phase === 2 ? Color3.create(1, 0.35, 0.1) : Color3.create(1, 0.7, 0.4), 90000, 0.45)
         crater(at, 2.2 * B.scale, 4.5)
         if (pt && hdist(pp, at) < 5 * B.scale && !isAirborne()) hurtPlayer('slam', at)
         // Phase I: a rock shockwave. Phase II: a MOLTEN wave that rolls outward. Jump over either.
@@ -1004,6 +1068,7 @@ function updateTransition(dt: number) {
 
 let waveCount = 0
 function startPulse() {
+  setMood('pulse')
   waveCount = 0
   clearBossProjectiles()
   hideTelegraph()
@@ -1182,6 +1247,9 @@ export function bossBeginIntro(skip: boolean) {
 export function resetBoss() {
   delayed.length = 0 // (attack hints stay learnt across retries)
   Object.assign(B, {
+    freeze: 0,
+    downUntil: 0,
+    comboUsed: false,
     state: 'hidden',
     pos: v(INTRO_POS.x, 0, INTRO_POS.z),
     y: -14,
@@ -1287,7 +1355,14 @@ function updateIntro(dt: number) {
 
 export function bossSystem(dt: number) {
   if (!R) return
-  if (B.state === 'hidden' || B.state === 'gone') return
+  if (B.state === 'hidden' || B.state === 'gone') {
+    setCoreLight(null, false, 0)
+    return
+  }
+  if (B.freeze > 0) {
+    B.freeze -= dt
+    return
+  }
   const pt = Transform.getOrNull(engine.PlayerEntity)
   if (G.mode === 'fight') updateDelayed(dt)
   if (G.mode === 'fight' || B.state === 'dying') {
@@ -1296,6 +1371,19 @@ export function bossSystem(dt: number) {
         updateIntro(dt)
         break
       case 'idle': {
+        if (B.downUntil > 0) {
+          if (G.now < B.downUntil) break
+          // gets back up with a roar
+          B.downUntil = 0
+          B.stunned = false
+          for (const s of R.stars) setVisible(s, false)
+          B.pitchTarget = 0
+          B.headPitchTarget = 0
+          B.jawTarget = 0
+          B.t = 0.6
+          sfx('roar', 1, 0.95)
+          setClip('roar')
+        }
         if (pt) faceToward(pt.position, dt, 120)
         B.t -= dt
         if (B.t <= 0) {

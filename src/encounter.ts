@@ -1,5 +1,5 @@
 // Encounter flow: title → fight → victory / defeat → instant retry, plus scoring and sky.
-import { engine, SkyboxTime, TransitionMode } from '@dcl/sdk/ecs'
+import { setMood } from './atmosphere'
 import { movePlayerTo } from '~system/RestrictedActions'
 import { G, CFG, SPAWN, SPAWN_LOOK, banner, pip, resetStats } from './state'
 import { sfx, music } from './audio'
@@ -19,15 +19,8 @@ let restoredAt = 0
 let victoryMusicPlayed = false
 let hintTimer = 0
 
-function sky(time: number, backward = false) {
-  SkyboxTime.createOrReplace(engine.RootEntity, {
-    fixedTime: time,
-    transitionMode: backward ? TransitionMode.TM_BACKWARD : TransitionMode.TM_FORWARD
-  })
-}
-
 export function initEncounter() {
-  sky(61200) // 17:00 — warm late-afternoon light
+  setMood('title')
   setBossCallbacks(onVictory, onRestore, onPhase)
   music('title')
 }
@@ -40,7 +33,7 @@ function onPhase(p: number) {
     sfx('heal', 0.7)
   }
   if (p === 2) {
-    sky(64800) // phase II: orange sunset
+    setMood('phase2')
     setWorldMood(1)
   }
 }
@@ -66,7 +59,7 @@ export function startFight(isRetry: boolean) {
   G.runs++
   hintTimer = 0
   victoryMusicPlayed = false
-  sky(61200, true)
+  setMood('phase1')
   if (isRetry) {
     movePlayerTo({ newRelativePosition: SPAWN, cameraTarget: SPAWN_LOOK })
   }
@@ -90,7 +83,7 @@ function onRestore() {
   clearCombat()
   clearCorruption(true)
   setWorldMood(2)
-  sky(43200, true)
+  setMood('victory')
   sfx('victory')
   banner('THE WORLD HAS BEEN SAVED', 'From destruction, life returns.', 5)
 }

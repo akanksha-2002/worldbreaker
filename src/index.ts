@@ -12,11 +12,13 @@ import { combatSystem } from './combat'
 import { effectsSystem } from './effects'
 import { hazardsSystem } from './hazards'
 import { initEncounter, encounterSystem } from './encounter'
+import { buildLights, atmosphereSystem } from './atmosphere'
 import { setupUi } from './ui'
 
 export function main() {
   initAudio()
   buildWorld()
+  buildLights()
   buildDestructibles()
   buildCorruption()
   buildBoss()
@@ -44,5 +46,6 @@ export function main() {
     effectsSystem(dt)
     hazardsSystem(dt)
     worldSystem(dt)
+    atmosphereSystem(dt)
   })
 }

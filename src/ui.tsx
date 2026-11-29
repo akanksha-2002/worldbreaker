@@ -128,7 +128,7 @@ function Forms() {
   })
   return (
     <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: 34, left: 560 }, height: 90, flexDirection: 'column', justifyContent: 'flex-end' }}>
-      <Label value="F  switch form" fontSize={12} color={MUTED} uiTransform={{ height: 18, margin: { bottom: 4 } }} textAlign="middle-left" />
+      <Label value="F  switch   ·   1 Titan   ·   2 Volt" fontSize={12} color={MUTED} uiTransform={{ height: 18, margin: { bottom: 4 } }} textAlign="middle-left" />
       <UiEntity uiTransform={{ flexDirection: 'row', alignItems: 'flex-end' }}>{items}</UiEntity>
     </UiEntity>
   )
@@ -153,7 +153,7 @@ function Action() {
           <UiEntity uiTransform={{ positionType: 'absolute', position: { left: 210 * 0.3 }, width: 1, height: 10 }} uiBackground={{ color: IVORY }} />
         </UiEntity>
       </UiEntity>
-      <Label value={G.form === 'titan' ? 'LMB smash   ·   E grab / throw' : 'LMB reflect   ·   hold LMB discharge   ·   E throw'} fontSize={12} color={MUTED} uiTransform={{ width: 280, height: 22, margin: { top: 4 } }} textAlign="middle-left" />
+      <Label value={G.form === 'titan' ? 'LMB smash   ·   jump + LMB pound   ·   E grab · hold E charge' : 'LMB reflect   ·   hold LMB discharge   ·   E throw'} fontSize={12} color={MUTED} uiTransform={{ width: 280, height: 22, margin: { top: 4 } }} textAlign="middle-left" />
     </UiEntity>
   )
 }
@@ -175,7 +175,7 @@ function contextLine(): { text: string; color: Color4 } | null {
   if (bossBallActive()) return { text: G.form === 'volt' ? 'Parry (LMB) as the ball reaches you' : 'Press F for VOLT — reflect the rolling ball', color: CYAN }
   if (playerOnCorruption()) return { text: 'Molten ground! Step off — or VOLT discharge to purify it', color: EMBER }
   if (!G.carry) return G.form === 'titan' ? { text: 'Smash the floor (LMB) to tear out a fragment', color: AMBER } : { text: 'Press F for TITAN to tear out a fragment', color: MUTED }
-  return { text: G.coreExposed ? 'Aim at his glowing core and throw (E)' : 'Aim at his chest armour and throw (E)', color: IVORY }
+  return { text: G.coreExposed ? 'Aim at his glowing core: tap E to throw, hold E for a charged throw' : 'Aim at his chest armour: tap E to throw, hold E for a charged throw', color: IVORY }
 }
 
 function Context() {
@@ -249,7 +249,7 @@ function Title() {
       <Line key="c" text="Vorax, guardian of the Genesis Heart, has turned on the sanctuary he was made to protect. Tear the battlefield apart and turn his power against him." size={16} h={52} />,
       <Line key="d" text="TITAN   smash the floor, grab a fragment, throw it at his armour" size={16} color={AMBER} h={26} />,
       <Line key="e" text="VOLT   reflect his magma balls · hold and release to discharge and purify" size={16} color={CYAN} h={26} />,
-      <Line key="g" text="LMB power   ·   E grab / throw   ·   F switch form   ·   Space jump" size={15} color={IVORY} h={36} />,
+      <Line key="g" text="LMB power   ·   jump + LMB ground pound   ·   E grab / throw (hold to charge)   ·   F or 1 / 2 form" size={15} color={IVORY} h={36} />,
       <Line key="h" text="Press  E  to begin" size={30} color={GOLD} h={52} serif />
     ],
     480
