@@ -21,8 +21,10 @@ export type AssetSlot = {
 
 export const ASSETS = {
   // Vorax. Phase-2 model is optional; if empty the phase-1 model is tinted/scaled.
-  vorax: { src: '', scale: 1, offset: [0, 0, 0], rotation: [0, 0, 0], clips: {} } as AssetSlot,
-  voraxPhase2: { src: '', scale: 1, offset: [0, 0, 0], rotation: [0, 0, 0], clips: {} } as AssetSlot,
+  // Offset [0, -4.2, 2.2] puts a model whose origin is on the ground between its back feet
+  // (facing +Z) in the right place, because Vorax models hang off his body pivot. See ASSETS.md.
+  vorax: { src: '', scale: 1, offset: [0, -4.2, 2.2], rotation: [0, 0, 0], clips: {} } as AssetSlot,
+  voraxPhase2: { src: '', scale: 1, offset: [0, -4.2, 2.2], rotation: [0, 0, 0], clips: {} } as AssetSlot,
   // Breakable props (visual only; colliders stay primitive)
   crystal: { src: '', scale: 1 } as AssetSlot,
   rock: { src: '', scale: 1 } as AssetSlot,

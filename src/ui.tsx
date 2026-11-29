@@ -123,11 +123,11 @@ function Pip() {
   if (G.pip.t <= 0 || !G.pip.text) return null
   return (
     <UiEntity
-      uiTransform={{ positionType: 'absolute', position: { bottom: 232, left: 560 }, width: 800, height: 64, flexDirection: 'row', alignItems: 'center', padding: { left: 16, right: 16 }, borderRadius: 16 }}
-      uiBackground={{ color: C('#FFD54A', 0.92) }}
+      uiTransform={{ positionType: 'absolute', position: { top: 330, right: 40 }, width: 440, height: 110, flexDirection: 'column', padding: { left: 16, right: 16, top: 8, bottom: 8 }, borderRadius: 16 }}
+      uiBackground={{ color: C('#FFD54A', 0.9) }}
     >
-      <Label value="PIP:" fontSize={22} color={C('#5A2A00')} uiTransform={{ width: 60, height: 50 }} textAlign="middle-left" />
-      <Label value={G.pip.text} fontSize={19} color={C('#2A1400')} uiTransform={{ width: 700, height: 56 }} textAlign="middle-left" textWrap="wrap" />
+      <Label value="PIP" fontSize={18} color={C('#5A2A00')} uiTransform={{ width: 400, height: 22 }} textAlign="middle-left" />
+      <Label value={G.pip.text} fontSize={18} color={C('#2A1400')} uiTransform={{ width: 408, height: 72 }} textAlign="top-left" textWrap="wrap" />
     </UiEntity>
   )
 }

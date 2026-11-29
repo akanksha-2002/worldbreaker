@@ -99,8 +99,10 @@ function updateCarryVisual() {
   }
   if (carryEntity) {
     const t = Transform.getMutable(carryEntity)
-    t.position = v(0.65, 2.0 + Math.sin(G.now * 4) * 0.1, 0.1)
+    // held low over the right shoulder so it never blocks the camera
+    t.position = v(0.55, 1.75 + Math.sin(G.now * 4) * 0.06, -0.15)
     t.rotation = Quaternion.fromEulerDegrees(G.now * 90, G.now * 140, 0)
+    t.scale = carryKind === 'crystal' ? v(0.25, 0.45, 0.25) : v(0.4, 0.32, 0.35)
     const glow = G.energy >= CFG.enhanceCost
     if (glow !== carryGlow) {
       carryGlow = glow

@@ -60,30 +60,27 @@ function gauntlet(anchor: AvatarAnchorPointType): Entity[] {
   const root = engine.addEntity()
   Transform.create(root, {})
   AvatarAttach.create(root, { anchorPointId: anchor })
-  const fist = spawn({ shape: 'box', parent: root, scale: v(0.3, 0.3, 0.3), m: M.titan })
-  const knuckle = spawn({ shape: 'sphere', parent: root, pos: v(0, -0.05, 0), scale: v(0.34, 0.22, 0.34), m: M.titanDark })
-  const ring = spawn({ shape: 'cyl', parent: root, pos: v(0, 0.12, 0), scale: v(0.36, 0.08, 0.36), m: M.goldGlow })
+  const fist = spawn({ shape: 'sphere', parent: root, scale: 0.2, m: M.titan })
+  const knuckle = spawn({ shape: 'sphere', parent: root, pos: v(0, -0.03, 0), scale: v(0.16, 0.1, 0.16), m: M.titanDark })
+  const ring = spawn({ shape: 'cyl', parent: root, pos: v(0, 0.08, 0), scale: v(0.2, 0.04, 0.2), m: M.goldGlow })
   return [fist, knuckle, ring]
 }
 
 export function buildPlayerVisuals() {
   gauntletL = gauntlet(AvatarAnchorPointType.AAPT_LEFT_HAND)
   gauntletR = gauntlet(AvatarAnchorPointType.AAPT_RIGHT_HAND)
-  heart = spawn({ shape: 'box', parent: engine.PlayerEntity, pos: v(0, 1.35, 0.32), scale: v(0.18, 0.18, 0.18), euler: [45, 0, 45], m: M.crystalCyan })
+  heart = spawn({ shape: 'box', parent: engine.PlayerEntity, pos: v(0, 1.3, 0.22), scale: v(0.12, 0.12, 0.12), euler: [45, 0, 45], m: M.crystalCyan })
   aura = spawn({ shape: 'cyl', parent: engine.PlayerEntity, pos: v(0, 0.05, 0), scale: v(1.6, 0.03, 1.6), m: M.titanRing })
   field = spawn({ shape: 'sphere', parent: engine.PlayerEntity, pos: v(0, 1.0, 0), scale: 3.2, m: M.voltField })
   setVisible(field, false)
-  for (let i = 0; i < 3; i++) {
-    shoulderStones.push(spawn({ shape: 'box', parent: engine.PlayerEntity, pos: v(0, 1.7, 0), scale: 0.14, m: M.ivory }))
-  }
   // Pip
-  pipRoot = spawn({ pos: pipPos })
+  pipRoot = spawn({ pos: pipPos, scale: 0.6 })
   spawn({ shape: 'sphere', parent: pipRoot, scale: 0.42, m: M.pip })
   spawn({ shape: 'sphere', parent: pipRoot, pos: v(-0.09, 0.05, 0.17), scale: v(0.08, 0.12, 0.06), m: M.black })
   spawn({ shape: 'sphere', parent: pipRoot, pos: v(0.09, 0.05, 0.17), scale: v(0.08, 0.12, 0.06), m: M.black })
   spawn({ shape: 'sphere', parent: pipRoot, pos: v(-0.07, 0.08, 0.2), scale: 0.025, m: M.white })
   spawn({ shape: 'sphere', parent: pipRoot, pos: v(0.11, 0.08, 0.2), scale: 0.025, m: M.white })
-  for (let i = 0; i < 3; i++) pipTail.push(spawn({ shape: 'sphere', pos: pipPos, scale: 0.22 - i * 0.05, m: M.pip }))
+  for (let i = 0; i < 3; i++) pipTail.push(spawn({ shape: 'sphere', pos: pipPos, scale: 0.12 - i * 0.03, m: M.pip }))
   ParticleSystem.create(pipRoot, {
     rate: 10,
     lifetime: 0.8,
@@ -263,7 +260,7 @@ export function playerSystem(dt: number): { pressedE: boolean } {
   transformT = Math.max(0, transformT - dt)
   const pop = 1 + transformT * 2.4
   for (const g of [gauntletL, gauntletR]) {
-    const s = (G.form === 'titan' ? 0.38 : 0.3) * pop
+    const s = (G.form === 'titan' ? 0.22 : 0.18) * pop
     Transform.getMutable(g[0]).scale = v(s, s, s)
   }
   const fieldOn = voltFieldActive()
@@ -274,7 +271,7 @@ export function playerSystem(dt: number): { pressedE: boolean } {
     const s = 3.2 + Math.sin(fieldAge * 30) * 0.08
     Transform.getMutable(field).scale = v(s, s, s)
   }
-  Transform.getMutable(aura).scale = v(1.6 + Math.sin(G.now * 3) * 0.1, 0.03, 1.6 + Math.sin(G.now * 3) * 0.1)
+  Transform.getMutable(aura).scale = v(1.3 + Math.sin(G.now * 3) * 0.08, 0.02, 1.3 + Math.sin(G.now * 3) * 0.08)
   Transform.getMutable(heart).rotation = Quaternion.fromEulerDegrees(45, G.now * 120, 45)
   for (let i = 0; i < shoulderStones.length; i++) {
     const a = G.now * 1.6 + (i * Math.PI * 2) / 3
@@ -290,7 +287,7 @@ export function playerSystem(dt: number): { pressedE: boolean } {
   const celebrate = G.mode === 'victory'
   const target = celebrate
     ? v(pt.position.x + flat.x * 2.2 + Math.cos(G.now * 4) * 0.8, pt.position.y + 2.2 + Math.sin(G.now * 6) * 0.4, pt.position.z + flat.z * 2.2 + Math.sin(G.now * 4) * 0.8)
-    : v(pt.position.x - flat.x * 0.9 - right.x * 0.9, pt.position.y + 2.15 + Math.sin(G.now * 2.4) * 0.12, pt.position.z - flat.z * 0.9 - right.z * 0.9)
+    : v(pt.position.x + flat.x * 1.3 + right.x * 1.2, pt.position.y + 2.1 + Math.sin(G.now * 2.4) * 0.12, pt.position.z + flat.z * 1.3 + right.z * 1.2)
   pipPos = v(smooth(pipPos.x, target.x, 5, dt), smooth(pipPos.y, target.y, 5, dt), smooth(pipPos.z, target.z, 5, dt))
   const pr = Transform.getMutable(pipRoot)
   pr.position = pipPos
