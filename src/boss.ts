@@ -1,5 +1,5 @@
 // VORAX, THE WORLD DEVOURER — rig, animation, five attacks, armour, two phases, Extinction Pulse.
-import { engine, Entity, Transform, MeshCollider, Material, MaterialTransparencyMode, ParticleSystem, PBParticleSystem_BlendMode, PBParticleSystem_SimulationSpace } from '@dcl/sdk/ecs'
+import { engine, Entity, Transform, MeshCollider, GltfContainer, ColliderLayer, Material, MaterialTransparencyMode, ParticleSystem, PBParticleSystem_BlendMode, PBParticleSystem_SimulationSpace } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { M, MatDef, applyMat, spawn, setVisible, v, rand, pick, hdist, smooth, angleDiff, yawTo, forwardFromYaw, clamp, groundHeight, P, K, ARENA, SPARK_TEX } from './util'
 import { G, CFG, banner, pip, isAirborne } from './state'
@@ -11,7 +11,7 @@ import { hurtPlayer, markFormUsed } from './player'
 import { crushAround } from './destructibles'
 import { corruptArea, corruptCone, absorbAll, setCorruptionRate } from './corruption'
 import { flareCrystals } from './world'
-import { model, playClip, hasModel } from './assets'
+import { model, playClip, hasModel, VORAX_MODEL_SCALE } from './assets'
 import { setCoreLight, lightFlash, setMood } from './atmosphere'
 import { MeshRenderer } from '@dcl/sdk/ecs'
 import { mat } from './util'
@@ -231,11 +231,11 @@ function buildRig(): Rig {
     stars.push(st)
   }
   // Optional GLB models (see assets.ts). Gameplay points are unaffected.
-  const model1 = model('vorax', pivot)
-  const model2 = model('voraxPhase2', pivot)
-  if (model1) addEyes(model1)
-  if (model1) addChestFurnace(core)
-  if (model2) addEyes(model2)
+  const model1 = MODEL ? buildJointed('vorax', pivot) : null
+  const model2 = MODEL && hasModel('voraxPhase2') ? buildJointed('vorax2', pivot) : null
+  if (model1) addChestFurnace(pivot)
+  // the old placeholder heart sphere stays hidden on the model (it read as a ball of light)
+  if (model1) setVisible(core, false)
   if (model2) setVisible(model2, false)
   if (model1) for (const e of visuals) setVisible(e, false)
   buildPresence(root)
@@ -288,20 +288,82 @@ function buildPresence(root: Entity) {
   unscaled.push({ e: smoke, size: 1 })
 }
 
+// ---------------------------------------------------------------- jointed model
+// Vorax's model is cut into body + head + four lower legs + tail, each with its origin at its
+// joint (glTF coords below; the loader mirrors X, so joints sit at -x in Decentraland).
+type Joints = { head: Entity; legs: Entity[]; tail: Entity }
+const JOINTS: Record<'head' | 'legFL' | 'legFR' | 'legBL' | 'legBR' | 'tail', [number, number, number]> = {
+  head: [-0.45, 0.45, 1.4],
+  legFL: [-1.55, -0.75, 1.55],
+  legFR: [0.75, -0.75, 1.55],
+  legBL: [-1.75, -0.75, -0.75],
+  legBR: [1.1, -0.75, -0.75],
+  tail: [1.05, -0.1, -1.5]
+}
+const jointSets: Joints[] = []
+function gltfPart(parent: Entity, src: string, pos: Vector3): Entity {
+  const e = spawn({ parent, pos })
+  GltfContainer.create(e, { src, visibleMeshesCollisionMask: ColliderLayer.CL_NONE, invisibleMeshesCollisionMask: ColliderLayer.CL_NONE })
+  return e
+}
+function buildJointed(prefix: 'vorax' | 'vorax2', pivot: Entity): Entity {
+  // same placement as the single model had: re-centred on the face, x1.37
+  const holder = spawn({ parent: pivot, pos: v(-0.58, 0.27, 0.82), scale: VORAX_MODEL_SCALE })
+  gltfPart(holder, `assets/models/${prefix}_body.glb`, v(0, 0, 0))
+  const at = (k: keyof typeof JOINTS) => v(-JOINTS[k][0], JOINTS[k][1], JOINTS[k][2])
+  const j = (k: keyof typeof JOINTS) => gltfPart(holder, `assets/models/${prefix}_${k}.glb`, at(k))
+  const head = j('head')
+  const legs = [j('legFL'), j('legFR'), j('legBL'), j('legBR')]
+  const tail = j('tail')
+  jointSets.push({ head, legs, tail })
+  // eyes ride on the head
+  for (const p of EYE_SPOTS) addEye(head, Vector3.subtract(p, at('head')))
+  return holder
+}
+
+let limbT = 0
+/** Walk cycle (diagonal pairs), head sway and nods, a lazy tail, and attack poses. */
+function animateLimbs(dt: number) {
+  limbT += dt
+  const walking = B.walking
+  const charging = B.attack === 'charge' && B.sub === 'act'
+  const amp = walking ? (charging ? 30 : 20) : 0
+  const ph = B.legPhase
+  const slamWarn = B.state === 'attack' && B.attack === 'slam' && B.sub === 'warn'
+  const roaring = B.state === 'transition' || B.state === 'pulse' || (B.state === 'attack' && B.sub === 'warn' && (B.attack === 'cannon' || B.attack === 'breath'))
+  const down = B.downUntil > 0 || B.state === 'dying'
+  for (const js of jointSets) {
+    // FL & BR together, FR & BL together
+    const s = [Math.sin(ph), Math.sin(ph + Math.PI), Math.sin(ph + Math.PI), Math.sin(ph)]
+    for (let i = 0; i < 4; i++) {
+      let p = s[i] * amp
+      if (i < 2 && slamWarn) p = -38 // rears up, front fists raised
+      if (down) p = i < 2 ? 22 : -10
+      const t = Transform.getMutable(js.legs[i])
+      t.rotation = Quaternion.slerp(t.rotation, Quaternion.fromEulerDegrees(p, 0, 0), Math.min(1, dt * 12))
+    }
+    const look = Math.sin(limbT * 0.7) * 7 + (walking ? Math.sin(ph * 0.5) * 5 : 0)
+    const nod = (walking ? Math.sin(ph * 2) * 3 : Math.sin(limbT * 1.3) * 2) + (roaring ? -16 : 0) + (down ? 14 : 0)
+    const th = Transform.getMutable(js.head)
+    th.rotation = Quaternion.slerp(th.rotation, Quaternion.fromEulerDegrees(nod, look, 0), Math.min(1, dt * 8))
+    const sway = Math.sin(limbT * (walking ? 3 : 1.4)) * (walking ? 10 : 6)
+    Transform.getMutable(js.tail).rotation = Quaternion.fromEulerDegrees(Math.sin(limbT * 1.1) * 3, sway, 0)
+  }
+}
+
 // Glowing eyes, measured on the model's face (model-local units; the face sits right of centre)
 const EYE_SPOTS = [v(0.62, 0.63, 2.1), v(0.28, 0.63, 2.08)]
 const eyeEnts: Entity[] = []
-const EYE_HALO = mat('#FF2A0A', { glow: '#FF1A00', ei: 2.5, a: 0.3 })
-function addEyes(m: Entity) {
-  for (const p of EYE_SPOTS) {
-    const e = spawn({ shape: 'sphere', parent: m, pos: p, scale: v(0.12, 0.08, 0.06), m: M.vEyeAngry })
-    spawn({ shape: 'sphere', parent: e, scale: v(1.6, 1.7, 1.3), m: EYE_HALO })
-    eyeEnts.push(e)
-  }
+const EYE_RED = mat('#C00000', { glow: '#FF0000', ei: 3 })
+const EYE_HALO = mat('#B00000', { glow: '#E00000', ei: 2, a: 0.3 })
+function addEye(parent: Entity, p: Vector3) {
+  const e = spawn({ shape: 'sphere', parent, pos: p, scale: v(0.12, 0.08, 0.06), m: EYE_RED })
+  spawn({ shape: 'sphere', parent: e, scale: v(1.6, 1.7, 1.3), m: EYE_HALO })
+  eyeEnts.push(e)
 }
 // The chest burns like an open furnace: a molten glow around the heart plus rising embers
-function addChestFurnace(core: Entity) {
-  const embers = spawn({ parent: core })
+function addChestFurnace(pivot: Entity) {
+  const embers = spawn({ parent: pivot, pos: GEO.core })
   ParticleSystem.create(embers, {
     texture: SPARK_TEX,
     blendMode: PBParticleSystem_BlendMode.PSB_ADD,
@@ -1387,7 +1449,7 @@ export function resetBoss() {
   if (R.model2) setVisible(R.model2, false)
   for (const o of R.orbit) setVisible(o, !MODEL)
   for (const e of R.eyes) applyMat(e, M.vEye)
-  for (const e of eyeEnts) applyMat(e, M.vEyeAngry)
+  for (const e of eyeEnts) applyMat(e, EYE_RED)
   applyMat(R.core, MODEL ? CORE_GOLD : M.vCore)
   hideTelegraph()
   hideLane()
@@ -1529,6 +1591,7 @@ function animate(dt: number) {
   root.rotation = yawQ()
   root.scale = v(B.scale, B.scale, B.scale)
   updatePresence()
+  if (MODEL) animateLimbs(dt)
   const sway = B.walking ? Math.sin(B.legPhase) * 2.2 : 0
   Transform.getMutable(R.pivot).rotation = Quaternion.fromEulerDegrees(B.pitch + B.recoil * -8 + B.stagger * 12 + breathe * 0.4, 0, Math.sin(G.now * 30) * B.stagger * 3 + sway)
   Transform.getMutable(R.head).rotation = Quaternion.fromEulerDegrees(B.headPitch + breathe - B.stagger * 15, Math.sin(G.now * 0.7) * 6, 0)
