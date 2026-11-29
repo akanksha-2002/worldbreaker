@@ -1,8 +1,8 @@
 // The battlefield: one continuous, flat, jade-tiled arena ringed by a decorative fence and
 // monumental pillars. It never changes — all of the fight's complexity comes from Vorax.
-import { engine, Entity, Transform, MeshCollider, MeshRenderer, Material, TextureWrapMode, ParticleSystem, CameraModeArea, CameraType } from '@dcl/sdk/ecs'
+import { engine, Entity, Transform, MeshCollider, MeshRenderer, Material, TextureWrapMode, ParticleSystem, PBParticleSystem_BlendMode, CameraModeArea, CameraType } from '@dcl/sdk/ecs'
 import { Color4, Quaternion } from '@dcl/sdk/math'
-import { M, MatDef, mat, applyMat, spawn, v, WORLD, ARENA } from './util'
+import { M, MatDef, mat, applyMat, spawn, v, WORLD, ARENA, SPARK_TEX } from './util'
 import { model } from './assets'
 
 const glowCrystals: { e: Entity; m: MatDef }[] = []
@@ -58,9 +58,13 @@ export function buildWorld() {
   // The Genesis Sanctuary model: its floor sits at y = 3.53 in model space and is levelled by the
   // slot rotation; we drop it 0.28 m so its uneven AI-generated floor never pokes through our own
   // flat jade floor (which is the surface the player actually walks on).
-  const root = spawn({ pos: v((A.minX + A.maxX) / 2, -3.53 - 0.28, (A.minZ + A.maxZ) / 2 + 2) })
+  const root = spawn({ pos: v((A.minX + A.maxX) / 2, -3.51 - 0.45, (A.minZ + A.maxZ) / 2 + 2) })
   const custom = model('battlefield', root)
-  if (custom) jadeFloor()
+  if (custom) {
+    jadeFloor()
+    battleFence()
+  }
+  craterWall()
   if (!custom) {
     // --- jade tile floor: grout base + slightly raised tiles in three shades
     spawn({ shape: 'box', pos: v(c, 0.01, c), scale: v(size + 1.2, 0.02, size + 1.2), m: GROUT })
@@ -141,19 +145,141 @@ export function buildWorld() {
     MeshCollider.setBox(wall)
   }
 
-  // Drifting jade motes for atmosphere
-  const motes = spawn({ pos: v(c, 3, c) })
+  // Atmosphere: rising embers everywhere, and falling grey ash
+  const motes = spawn({ pos: v(c, 1, c) })
   ParticleSystem.create(motes, {
-    rate: 8,
-    lifetime: 5,
-    maxParticles: 40,
-    initialSize: { start: 0.12, end: 0.22 },
-    initialVelocitySpeed: { start: 0.1, end: 0.4 },
-    gravity: -0.03,
-    initialColor: { start: Color4.create(1, 0.75, 0.35, 1), end: Color4.create(1, 0.5, 0.2, 1) },
-    colorOverTime: { start: Color4.create(1, 1, 1, 0.9), end: Color4.create(1, 1, 1, 0) },
-    shape: ParticleSystem.Shape.Box({ size: v(size, 5, size) })
+    texture: SPARK_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ADD,
+
+    rate: 30,
+    lifetime: 6,
+    maxParticles: 180,
+    initialSize: { start: 0.08, end: 0.2 },
+    sizeOverTime: { start: 1, end: 0.2 },
+    initialVelocitySpeed: { start: 0.4, end: 1.2 },
+    gravity: -0.25,
+    initialColor: { start: Color4.create(1, 0.55, 0.15, 1), end: Color4.create(1, 0.3, 0.05, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(1, 1, 1, 0) },
+    shape: ParticleSystem.Shape.Box({ size: v(size + 10, 2, A.maxZ - A.minZ + 10) })
   })
+  const ash = spawn({ pos: v(c, 16, c) })
+  ParticleSystem.create(ash, {
+    texture: SPARK_TEX,
+
+    rate: 14,
+    lifetime: 12,
+    maxParticles: 160,
+    initialSize: { start: 0.12, end: 0.3 },
+    initialVelocitySpeed: { start: 0.1, end: 0.4 },
+    gravity: 0.12,
+    initialColor: { start: Color4.create(0.35, 0.32, 0.3, 0.8), end: Color4.create(0.2, 0.18, 0.18, 0.8) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 0.8), end: Color4.create(1, 1, 1, 0) },
+    shape: ParticleSystem.Shape.Box({ size: v(size + 20, 4, A.maxZ - A.minZ + 20) })
+  })
+}
+
+const BASALT = mat('#1E1716', { r: 0.9 })
+const BASALT_HI = mat('#2E2422', { r: 0.85 })
+const BRONZE_T = mat('#9A7440', { m: 0.8, r: 0.35 })
+const MOLTEN_RAIL = mat('#3A0A06', { glow: '#FF5A14', ei: 2.4, r: 0.4 })
+
+/** Fire bowl on a post: a bronze dish with a flickering flame and smoke. */
+function brazier(x: number, y: number, z: number, big = false) {
+  const k = big ? 1.5 : 1
+  spawn({ shape: 'cyl', pos: v(x, y, z), scale: v(1.1 * k, 0.35 * k, 1.1 * k), rBot: 0.32, rTop: 0.5, m: BRONZE_T })
+  spawn({ shape: 'cyl', pos: v(x, y + 0.18 * k, z), scale: v(0.9 * k, 0.05, 0.9 * k), m: M.moltenHot })
+  const fire = spawn({ pos: v(x, y + 0.3 * k, z) })
+  ParticleSystem.create(fire, {
+    texture: SPARK_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ADD,
+
+    rate: big ? 40 : 26,
+    lifetime: 0.9,
+    maxParticles: 48,
+    initialSize: { start: 0.35 * k, end: 0.6 * k },
+    sizeOverTime: { start: 1, end: 0.1 },
+    initialVelocitySpeed: { start: 1.4, end: 2.6 },
+    gravity: -0.6,
+    initialColor: { start: Color4.create(1, 0.75, 0.25, 1), end: Color4.create(1, 0.35, 0.05, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(0.6, 0.1, 0.02, 0) },
+    shape: ParticleSystem.Shape.Sphere({ radius: 0.25 * k })
+  })
+}
+
+/** The arena fence: basalt posts with bronze caps, glowing molten rails and fire braziers. */
+function battleFence() {
+  const A = ARENA
+  const sx = A.maxX - A.minX
+  const sz = A.maxZ - A.minZ
+  const e = 0.9 // just outside the walkable edge
+  const sides: [number, number, number, number, number][] = [
+    // x0, z0, dx, dz, length
+    [A.minX - e, A.minZ - e, 1, 0, sx + 2 * e],
+    [A.minX - e, A.maxZ + e, 1, 0, sx + 2 * e],
+    [A.minX - e, A.minZ - e, 0, 1, sz + 2 * e],
+    [A.maxX + e, A.minZ - e, 0, 1, sz + 2 * e]
+  ]
+  for (const [x0, z0, dx, dz, len] of sides) {
+    const n = Math.round(len / 3.5)
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + dx * (len * i) / n
+      const z = z0 + dz * (len * i) / n
+      const corner = i === 0 || i === n
+      const major = corner || i % 4 === 0
+      const h = major ? 3.2 : 1.9
+      const w = major ? 0.9 : 0.5
+      spawn({ shape: 'box', pos: v(x, h / 2, z), scale: v(w, h, w), euler: [0, 45 * (i % 2), 0], m: i % 2 ? BASALT_HI : BASALT })
+      spawn({ shape: 'box', pos: v(x, h + 0.08, z), scale: v(w + 0.2, 0.16, w + 0.2), m: BRONZE_T })
+      if (major && !corner) brazier(x, h + 0.2, z)
+      if (corner) {
+        spawn({ shape: 'box', pos: v(x, 3.2 + 2.2, z), scale: v(1.3, 4.4, 1.3), m: BASALT })
+        brazier(x, 7.8, z, true)
+      }
+    }
+    // rails: two glowing molten bars and a bronze top rail
+    const cx = x0 + (dx * len) / 2
+    const cz = z0 + (dz * len) / 2
+    for (const [y, th, m] of [
+      [0.6, 0.14, MOLTEN_RAIL],
+      [1.25, 0.14, MOLTEN_RAIL],
+      [1.85, 0.12, BRONZE_T]
+    ] as [number, number, MatDef][])
+      spawn({ shape: 'box', pos: v(cx, y, cz), scale: v(dx ? len : th, th, dz ? len : th), m })
+    // a low basalt curb along the base
+    spawn({ shape: 'box', pos: v(cx, 0.15, cz), scale: v(dx ? len : 0.9, 0.3, dz ? len : 0.9), m: BASALT })
+  }
+}
+
+/** A ring of jagged volcanic cliffs at the scene edge hides the outside world. */
+function craterWall() {
+  const W = WORLD
+  const ring: [number, number, number][] = [] // x, z, yaw
+  const inset = 4
+  const step = 7
+  for (let t = inset; t <= W - inset; t += step) {
+    ring.push([t, inset, 0], [t, W - inset, 180], [inset, t, 90], [W - inset, t, -90])
+  }
+  let i = 0
+  for (const [x, z, yaw] of ring) {
+    i++
+    const h = 16 + ((i * 37) % 11) + (i % 3) * 3
+    const w = 11 + (i % 4)
+    const holder = spawn({ pos: v(x, h * 0.42, z), euler: [((i * 13) % 9) - 4, yaw + ((i * 29) % 24) - 12, 90 + ((i * 7) % 10) - 5], scale: v(h, w, 6) })
+    const m = model('rockChunk', holder)
+    if (!m) {
+      MeshRenderer.setBox(holder)
+      applyMat(holder, BASALT)
+    }
+  }
+  // solid dark backing so no daylight leaks between the cliffs
+  const b = 1.2
+  for (const [x, z, sx, sz] of [
+    [W / 2, b, W, 1],
+    [W / 2, W - b, W, 1],
+    [b, W / 2, 1, W],
+    [W - b, W / 2, 1, W]
+  ])
+    spawn({ shape: 'box', pos: v(x, 11, z), scale: v(sx, 22, sz), m: BASALT })
 }
 
 /** Flat, tiled jade floor using the supplied jade texture (mirror-tiled so it's seamless). */

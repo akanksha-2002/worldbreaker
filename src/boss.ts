@@ -1,7 +1,7 @@
 // VORAX, THE WORLD DEVOURER — rig, animation, five attacks, armour, two phases, Extinction Pulse.
-import { engine, Entity, Transform } from '@dcl/sdk/ecs'
+import { engine, Entity, Transform, MeshCollider, Material, MaterialTransparencyMode, ParticleSystem, PBParticleSystem_BlendMode } from '@dcl/sdk/ecs'
 import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
-import { M, MatDef, applyMat, spawn, setVisible, v, rand, pick, hdist, smooth, angleDiff, yawTo, forwardFromYaw, clamp, groundHeight, P, K, ARENA } from './util'
+import { M, MatDef, applyMat, spawn, setVisible, v, rand, pick, hdist, smooth, angleDiff, yawTo, forwardFromYaw, clamp, groundHeight, P, K, ARENA, SPARK_TEX } from './util'
 import { G, CFG, banner, pip, isAirborne } from './state'
 import { burst, flash, flyInto, popup, shockRing, crater, disc } from './effects'
 import { moltenWallLine, crystalEruption, clearHazards } from './hazards'
@@ -42,8 +42,8 @@ const WAYPOINTS = [P(32, 42), P(22, 36), P(42, 36), P(32, 31), P(23, 27), P(41, 
 const INTRO_POS = P(32, 47)
 const PILLAR_POS = P(37, 51.5)
 /** Vorax's size. Phase II grows him further. Gameplay radii below all scale with it. */
-const BASE_SCALE = 1.6 // ~7 m tall with the supplied model
-const PHASE2_SCALE = 1.85 // ~8 m
+const BASE_SCALE = 1.95 // ~8.5 m tall with the supplied model
+const PHASE2_SCALE = 2.25 // ~10 m
 /** True when the supplied Vorax GLB is used; the weak points are then fitted to that model. */
 const MODEL = hasModel('vorax')
 /**
@@ -90,7 +90,7 @@ const GEO = MODEL
       starY: 2.4
     }
 const PIVOT = GEO.pivot
-const LANE = { minX: ARENA.minX + 5, maxX: ARENA.maxX - 5, minZ: ARENA.minZ + 5, maxZ: ARENA.maxZ - 5 }
+const LANE = { minX: ARENA.minX + 7, maxX: ARENA.maxX - 7, minZ: ARENA.minZ + 7, maxZ: ARENA.maxZ - 7 }
 
 // ---------------------------------------------------------------- rig
 
@@ -232,7 +232,75 @@ function buildRig(): Rig {
   const model2 = model('voraxPhase2', pivot)
   if (model2) setVisible(model2, false)
   if (model1) for (const e of visuals) setVisible(e, false)
+  buildPresence(root)
   return { root, pivot, head, jaw, mouthGlow, core, plates, plateTrim, horns, hornParts, eyes, frontLegs, backLegs, tail, orbit, cracks, spikes, stars, bodyParts: body, visuals, model1, model2 }
+}
+
+// ---------------------------------------------------------------- presence (collision, heat, smoke)
+
+/** Children of the root that must not inherit Vorax's scale (particles, ground glow). */
+let unscaled: { e: Entity; size: number }[] = []
+let heatGlow: Entity
+
+function buildPresence(root: Entity) {
+  // Solid body: the player can no longer walk (or put the camera) inside him
+  const body = engine.addEntity()
+  Transform.create(body, { parent: root, position: v(0, 2.3, 0.3), scale: v(4.4, 4.6, 4.4) })
+  MeshCollider.setCylinder(body)
+  // Heat glow on the floor beneath him
+  heatGlow = engine.addEntity()
+  Transform.create(heatGlow, { parent: root, position: v(0, 0.02, 0.3), rotation: Quaternion.fromEulerDegrees(90, 0, 0) })
+  MeshRenderer.setPlane(heatGlow)
+  Material.setPbrMaterial(heatGlow, {
+    texture: Material.Texture.Common({ src: 'assets/textures/spark.png' }),
+    albedoColor: Color4.create(1, 0.35, 0.1, 0.85),
+    emissiveColor: Color4.create(1, 0.3, 0.05, 1),
+    emissiveIntensity: 2,
+    emissiveTexture: Material.Texture.Common({ src: 'assets/textures/spark.png' }),
+    transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND
+  })
+  unscaled.push({ e: heatGlow, size: 16 })
+  // Embers pouring off his back, and a column of dark smoke
+  const embers = engine.addEntity()
+  Transform.create(embers, { parent: root, position: v(0, 3.2, 0) })
+  ParticleSystem.create(embers, {
+    texture: SPARK_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ADD,
+    rate: 45,
+    lifetime: 2.2,
+    maxParticles: 120,
+    initialSize: { start: 0.15, end: 0.35 },
+    sizeOverTime: { start: 1, end: 0.1 },
+    initialVelocitySpeed: { start: 1, end: 2.6 },
+    gravity: -0.5,
+    initialColor: { start: Color4.create(1, 0.7, 0.2, 1), end: Color4.create(1, 0.3, 0.05, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(1, 0.2, 0.05, 0) },
+    shape: ParticleSystem.Shape.Box({ size: v(6, 2.5, 7) })
+  })
+  unscaled.push({ e: embers, size: 1 })
+  const smoke = engine.addEntity()
+  Transform.create(smoke, { parent: root, position: v(0, 4.2, -0.5) })
+  ParticleSystem.create(smoke, {
+    texture: SPARK_TEX,
+    rate: 9,
+    lifetime: 4,
+    maxParticles: 40,
+    initialSize: { start: 1.6, end: 2.6 },
+    sizeOverTime: { start: 0.6, end: 2.2 },
+    initialVelocitySpeed: { start: 0.8, end: 1.6 },
+    gravity: -0.15,
+    initialColor: { start: Color4.create(0.12, 0.09, 0.08, 0.55), end: Color4.create(0.2, 0.12, 0.1, 0.45) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 0.6), end: Color4.create(1, 1, 1, 0) },
+    shape: ParticleSystem.Shape.Box({ size: v(4, 1, 5) })
+  })
+  unscaled.push({ e: smoke, size: 1 })
+}
+
+function updatePresence() {
+  for (const u of unscaled) {
+    const k = u.size / B.scale
+    Transform.getMutable(u.e).scale = u.e === heatGlow ? v(k * (1 + Math.sin(G.now * 2.4) * 0.05), k, 1) : v(k, k, k)
+  }
 }
 
 // ---------------------------------------------------------------- state
@@ -847,6 +915,7 @@ function updateMove(dt: number) {
   const d = Math.hypot(dx, dz)
   faceToward(B.moveTo, dt, 140)
   setClip('walk')
+  crushAround(B.pos, 2.4 * B.scale) // he ploughs through outcrops in his way
   if (d < 0.6) {
     B.walking = false
     B.state = 'idle'
@@ -1304,6 +1373,7 @@ function animate(dt: number) {
   root.position = rootPos()
   root.rotation = yawQ()
   root.scale = v(B.scale, B.scale, B.scale)
+  updatePresence()
   const sway = B.walking ? Math.sin(B.legPhase) * 2.2 : 0
   Transform.getMutable(R.pivot).rotation = Quaternion.fromEulerDegrees(B.pitch + B.recoil * -8 + B.stagger * 12 + breathe * 0.4, 0, Math.sin(G.now * 30) * B.stagger * 3 + sway)
   Transform.getMutable(R.head).rotation = Quaternion.fromEulerDegrees(B.headPitch + breathe - B.stagger * 15, Math.sin(G.now * 0.7) * 6, 0)

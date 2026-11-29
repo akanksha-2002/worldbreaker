@@ -9,13 +9,13 @@ import {
   InputAction,
   PointerEventType,
   PointerLock,
-  ParticleSystem,
+  ParticleSystem, PBParticleSystem_BlendMode,
   Physics,
   KnockbackFalloff
 } from '@dcl/sdk/ecs'
 import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { isMobile } from '@dcl/sdk/platform'
-import { M, MatDef, applyMat, spawn, setVisible, v, smooth, groundHeight } from './util'
+import { M, MatDef, applyMat, spawn, setVisible, v, smooth, groundHeight, SPARK_TEX } from './util'
 import { G, CFG, Form, pip } from './state'
 import { burst, disc, flash, popup, shockRing, crater } from './effects'
 import { sfx } from './audio'
@@ -57,7 +57,7 @@ export function markFormUsed(f: Form) {
   G.stats.formsUsed[f] = true
 }
 
-type Hand = { root: Entity; pop: Entity; titan: Entity | null; volt: Entity | null; prim: Entity[] }
+type Hand = { root: Entity; pop: Entity; titan: Entity | null; volt: Entity | null; prim: Entity[]; fx: Entity }
 const hands: Hand[] = []
 
 /** One gauntlet per hand: the supplied Titan/Volt GLBs (left hand mirrored by rotation). */
@@ -74,7 +74,9 @@ function gauntlet(anchor: AvatarAnchorPointType, left: boolean): Entity[] {
     prim.push(spawn({ shape: 'sphere', parent: pop, scale: 0.2, m: M.titan }))
     prim.push(spawn({ shape: 'sphere', parent: pop, pos: v(0, -0.03, 0), scale: v(0.16, 0.1, 0.16), m: M.titanDark }))
   }
-  hands.push({ root, pop, titan, volt, prim })
+  // power aura on each fist: embers for Titan, cyan sparks for Volt (recoloured in applyForm)
+  const fx = spawn({ parent: root })
+  hands.push({ root, pop, titan, volt, prim, fx })
   return prim
 }
 
@@ -83,6 +85,7 @@ export function buildPlayerVisuals() {
   gauntletR = gauntlet(AvatarAnchorPointType.AAPT_RIGHT_HAND, false)
   heart = spawn({ shape: 'box', parent: engine.PlayerEntity, pos: v(0, 1.3, 0.22), scale: v(0.12, 0.12, 0.12), euler: [45, 0, 45], m: M.crystalCyan })
   aura = spawn({ shape: 'cyl', parent: engine.PlayerEntity, pos: v(0, 0.05, 0), scale: v(1.6, 0.03, 1.6), m: M.titanRing })
+  setVisible(aura, false) // the flat disc read as clutter; the fists carry the form colour now
   field = spawn({ shape: 'sphere', parent: engine.PlayerEntity, pos: v(0, 1.0, 0), scale: 3.2, m: M.voltField })
   setVisible(field, false)
   // Pip
@@ -92,6 +95,9 @@ export function buildPlayerVisuals() {
   spawn({ shape: 'sphere', parent: pipRoot, scale: 0.44, m: M.trailGold })
   for (let i = 0; i < 3; i++) pipTail.push(spawn({ shape: 'sphere', pos: pipPos, scale: 0.08 - i * 0.02, m: M.pip }))
   ParticleSystem.create(pipRoot, {
+    texture: SPARK_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ADD,
+
     rate: 10,
     lifetime: 0.8,
     maxParticles: 16,
@@ -114,6 +120,7 @@ function applyForm(f: Form, silent = false) {
     if (h.titan) setVisible(h.titan, f === 'titan')
     if (h.volt) setVisible(h.volt, f === 'volt')
   }
+  for (const h of hands) handFx(h.fx, f)
   applyMat(heart, f === 'titan' ? M.titan : M.volt)
   applyMat(aura, f === 'titan' ? M.titanRing : M.voltField)
   for (const s of shoulderStones) applyMat(s, f === 'titan' ? M.titanDark : M.voltDark)
@@ -127,6 +134,24 @@ function applyForm(f: Form, silent = false) {
     popup(v(c.x, c.y + 1.6, c.z), f.toUpperCase(), f === 'titan' ? Color4.fromHexString('#FFB060') : Color4.fromHexString('#7FD0FF'), 3, 0.8)
     shockRing(v(c.x, groundHeight(c.x, c.z), c.z), 0.3, 2.4, 0.3, f === 'titan' ? M.titanRing : M.voltField, 0.25, 0.6)
   }
+}
+
+function handFx(e: Entity, f: Form, boost = 1) {
+  const titan = f === 'titan'
+  ParticleSystem.createOrReplace(e, {
+    texture: SPARK_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ADD,
+    rate: (titan ? 34 : 28) * boost,
+    lifetime: titan ? 0.55 : 0.35,
+    maxParticles: 60,
+    initialSize: { start: 0.1, end: 0.2 },
+    sizeOverTime: { start: 1, end: 0.1 },
+    initialVelocitySpeed: { start: 0.3, end: titan ? 0.9 : 1.6 },
+    gravity: titan ? -0.8 : 0,
+    initialColor: titan ? { start: Color4.create(1, 0.75, 0.25, 1), end: Color4.create(1, 0.35, 0.05, 1) } : { start: Color4.create(0.6, 0.95, 1, 1), end: Color4.create(0.2, 0.6, 1, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(1, 1, 1, 0) },
+    shape: ParticleSystem.Shape.Sphere({ radius: 0.13 })
+  })
 }
 
 export function resetPlayer() {

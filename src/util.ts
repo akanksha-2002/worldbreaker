@@ -305,3 +305,6 @@ export function clampToArena(p: Vector3, margin = 0): Vector3 {
     clamp(p.z, ARENA.minZ + margin, ARENA.maxZ - margin)
   )
 }
+
+/** Soft round sprite for particle effects (otherwise particles render as hard squares). */
+export const SPARK_TEX = { src: 'assets/textures/spark.png' }

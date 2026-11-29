@@ -1,11 +1,10 @@
 // Spreading violet corruption: a grid of reusable ground patches with four states.
-import { engine, Entity, Transform } from '@dcl/sdk/ecs'
+import { engine, Entity, Transform, MeshRenderer, Material, MaterialTransparencyMode } from '@dcl/sdk/ecs'
 import { Vector3, Color4 } from '@dcl/sdk/math'
 import { M, applyMat, spawn, setVisible, v, groundHeight, rand, ARENA } from './util'
 import { G, CFG, addEnergy, SPAWN } from './state'
 import { popup, flyInto } from './effects'
 import { inRiver } from './world'
-import { hasModel, model } from './assets'
 
 type CellState = 'healthy' | 'warning' | 'corrupted' | 'restored'
 type Cell = { e: Entity; lava: Entity | null; d: number; grow: number; shrink: number; x: number; z: number; y: number; state: CellState; t: number; ix: number; iz: number }
@@ -52,13 +51,21 @@ export function buildCorruption() {
       const jz = z + rand(-0.4, 0.4)
       const e = spawn({ shape: 'cyl', pos: v(jx, h + 0.04 + rand(0, 0.01), jz), scale: v(pd, 0.06, pd * rand(0.8, 1)), euler: [0, rand(0, 180), 0], m: M.molten })
       setVisible(e, false)
-      let lava: Entity | null = null
-      if (hasModel('moltenPuddle')) {
-        const holder = spawn({ pos: v(jx, h + 0.02, jz), scale: v(pd, 1, pd), euler: [0, rand(0, 360), 0] })
-        model('moltenPuddle', holder)
-        setVisible(holder, false)
-        lava = holder
-      }
+      // magma pool decal: crust plates split by glowing cracks, soft round edge
+      const holder = spawn({ pos: v(jx, h + 0.03 + (ix * 7 + iz * 3) % 5 * 0.004, jz), scale: v(pd, 1, pd), euler: [0, rand(0, 360), 0] })
+      const plane = spawn({ parent: holder, euler: [90, 0, 0] })
+      MeshRenderer.setPlane(plane)
+      Material.setPbrMaterial(plane, {
+        texture: Material.Texture.Common({ src: 'assets/textures/lava_pool.png' }),
+        emissiveTexture: Material.Texture.Common({ src: 'assets/textures/lava_pool_glow.png' }),
+        emissiveColor: Color4.create(1, 0.55, 0.2, 1),
+        emissiveIntensity: 2.2,
+        transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND,
+        roughness: 0.7,
+        metallic: 0
+      })
+      setVisible(holder, false)
+      const lava: Entity | null = holder
       const c: Cell = { e, lava, d: pd, grow: 1, shrink: 0, x, z, y: h, state: 'healthy', t: 0, ix, iz }
       grid[ix].push(c)
       cells.push(c)
