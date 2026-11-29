@@ -308,3 +308,22 @@ export function clampToArena(p: Vector3, margin = 0): Vector3 {
 
 /** Soft round sprite for particle effects (otherwise particles render as hard squares). */
 export const SPARK_TEX = { src: 'assets/textures/spark.png' }
+
+// Grey-green stone with moss and a gold vein (the throwable rock look)
+export const STONE_M = mat('#858A80', { r: 0.92 })
+export const STONE_M2 = mat('#6F756C', { r: 0.95 })
+export const MOSS_M = mat('#5C8A45', { r: 1 })
+export const VEIN_M = mat('#E2B24C', { glow: '#FFB830', ei: 0.9, m: 0.5, r: 0.4 })
+
+/**
+ * A chunky stone: a main block with a mossy cap, a gold vein and a side lump.
+ * Returns the main block (it has a mesh, so its material can be swapped for highlighting).
+ */
+export function stoneChunk(o: { pos: Vector3; scale: Vector3; parent?: Entity; euler?: [number, number, number]; vein?: boolean }): Entity {
+  const e = spawn({ shape: 'box', pos: o.pos, scale: o.scale, euler: o.euler ?? [rand(-12, 12), rand(0, 360), rand(-12, 12)], m: STONE_M, parent: o.parent })
+  spawn({ shape: 'box', parent: e, pos: v(0.05, 0.42, -0.04), scale: v(0.82, 0.2, 0.8), euler: [4, 18, -3], m: MOSS_M })
+  spawn({ shape: 'box', parent: e, pos: v(0.34, -0.08, 0.2), scale: v(0.5, 0.72, 0.62), euler: [0, 35, 8], m: STONE_M2 })
+  spawn({ shape: 'box', parent: e, pos: v(-0.3, -0.2, -0.22), scale: v(0.55, 0.55, 0.6), euler: [10, -25, 0], m: STONE_M2 })
+  if (o.vein !== false) spawn({ shape: 'box', parent: e, pos: v(0, 0.05, 0.505), scale: v(0.9, 0.07, 0.02), euler: [0, 0, 16], m: VEIN_M })
+  return e
+}

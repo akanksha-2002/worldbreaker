@@ -1,7 +1,7 @@
 // Breakable environment (rocks, crystals, pillars, shortcut walls, energy containers) and pickups.
 import { engine, Entity, Transform, MeshCollider, MeshRenderer } from '@dcl/sdk/ecs'
 import { Vector3 } from '@dcl/sdk/math'
-import { M, MatDef, spawn, setVisible, v, rand, hdist, groundHeight, ARENA, ARENA_CENTER } from './util'
+import { M, MatDef, spawn, setVisible, v, rand, hdist, groundHeight, ARENA, ARENA_CENTER, stoneChunk } from './util'
 import { G, addEnergy, CFG, pip, SPAWN } from './state'
 import { burst, flash, popup } from './effects'
 import { sfx } from './audio'
@@ -39,8 +39,8 @@ function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 
   let hp = 1
   let rubbleM: MatDef = M.stoneDark
   const sz = opts.size ?? 1
-  if (kind === 'rock' && hasModel('rockChunk')) {
-    // a jagged basalt outcrop with molten seams: 3-4 chunks heaped together
+  if (kind === 'rock') {
+    // a mossy grey-green outcrop with gold veins: 3-4 stones heaped together
     const c = spawn({ parent: root, pos: v(0, 0.7 * sz, 0), scale: v(2.3 * sz, 1.5 * sz, 2.3 * sz), collider: true })
     MeshCollider.setSphere(c)
     colliders.push(c)
@@ -48,20 +48,16 @@ function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + rand(-0.4, 0.4)
       const rr = i === 0 ? 0 : 0.6 * sz
-      const h = spawn({
+      const big = i === 0
+      stoneChunk({
         parent: root,
-        pos: v(Math.cos(a) * rr, (i === 0 ? 0.7 : 0.4) * sz, Math.sin(a) * rr),
-        euler: [rand(-25, 25), rand(0, 360), 90 + rand(-35, 35)],
-        scale: v((i === 0 ? 1.7 : 1.1) * sz, rand(1.1, 1.6) * sz, rand(0.9, 1.3) * sz)
+        pos: v(Math.cos(a) * rr, (big ? 0.65 : 0.38) * sz, Math.sin(a) * rr),
+        scale: big ? v(1.6 * sz, 1.3 * sz, 1.5 * sz) : v(rand(0.8, 1.1) * sz, rand(0.7, 0.9) * sz, rand(0.8, 1.1) * sz),
+        euler: [rand(-10, 10), rand(0, 360), rand(-10, 10)],
+        vein: big || i % 2 === 1
       })
-      model('rockChunk', h)
     }
     radius = 1.25 * sz
-  } else if (kind === 'rock') {
-    colliders.push(spawn({ shape: 'sphere', parent: root, pos: v(0, 0.6, 0), scale: v(2, 1.5, 1.7), m: M.rock, collider: true }))
-    spawn({ shape: 'sphere', parent: root, pos: v(0.1, 1.15, 0), scale: v(1.4, 0.5, 1.2), m: M.moss })
-    spawn({ shape: 'sphere', parent: root, pos: v(0.9, 0.35, 0.5), scale: v(0.9, 0.7, 0.8), m: M.rock })
-    radius = 1.2
   } else if (kind === 'crystal') {
     spawn({ shape: 'sphere', parent: root, pos: v(0, 0.15, 0), scale: v(1.8, 0.6, 1.8), m: M.stoneDark })
     colliders.push(spawn({ shape: 'box', parent: root, pos: v(0, 1.2, 0), scale: v(0.7, 2.4, 0.7), euler: [8, 0, 6], m: M.crystalCyan, collider: true }))
@@ -153,15 +149,15 @@ export function buildDestructibles() {
     else make('rock', s.x, s.z, { yaw: rnd() * 360, size: 0.8 + rnd() * 0.5 })
   })
   // loose scree scattered between them (decoration only)
-  if (hasModel('rockChunk'))
+  {
     for (let i = 0; i < 24; i++) {
       const x = ARENA.minX + 1 + rnd() * (ARENA.maxX - ARENA.minX - 2)
       const z = ARENA.minZ + 1 + rnd() * (ARENA.maxZ - ARENA.minZ - 2)
       if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 3) continue
       const k = 0.25 + rnd() * 0.35
-      const h = spawn({ pos: v(x, 0.05, z), euler: [rnd() * 30, rnd() * 360, 80 + rnd() * 20], scale: v(k * 1.4, k, k) })
-      model('rockChunk', h)
+      stoneChunk({ pos: v(x, k * 0.3, z), scale: v(k * 1.3, k * 0.8, k), vein: false })
     }
+  }
 }
 
 function breakIt(d: Destructible, byBoss = false) {

@@ -1,7 +1,7 @@
 // Fragments, throwing, Vorax's projectiles and Volt reflection.
 import { engine, Entity, Transform } from '@dcl/sdk/ecs'
 import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
-import { M, MatDef, applyMat, spawn, setVisible, v, rand, groundHeight, hdist, clampToArena, ARENA } from './util'
+import { M, MatDef, applyMat, spawn, setVisible, v, rand, groundHeight, hdist, clampToArena, ARENA, stoneChunk } from './util'
 import { model, hasModel } from './assets'
 import { G, CFG, FragKind, addEnergy, pip } from './state'
 import { burst, flash, popup, shockRing, disc } from './effects'
@@ -54,7 +54,7 @@ function makeFragMesh(kind: FragKind, pos: Vector3, parent?: Entity): Entity {
     return holder
   }
   if (kind === 'crystal') return spawn({ shape: 'box', pos, scale: v(0.45, 0.8, 0.45), euler: [30, 0, 30], m: M.crystalCyan, parent })
-  return spawn({ shape: 'box', pos, scale: v(0.75, 0.6, 0.65), euler: [20, 30, 10], m: M.rock, parent })
+  return stoneChunk({ pos, scale: v(0.75, 0.6, 0.65), parent })
 }
 
 /** Removes an entity and any model children it holds. */

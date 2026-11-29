@@ -27,7 +27,7 @@ function sky(time: number, backward = false) {
 }
 
 export function initEncounter() {
-  sky(66600) // 18:30 — a burning sunset
+  sky(61200) // 17:00 — warm late-afternoon light
   setBossCallbacks(onVictory, onRestore, onPhase)
   music('title')
 }
@@ -40,7 +40,7 @@ function onPhase(p: number) {
     sfx('heal', 0.7)
   }
   if (p === 2) {
-    sky(69600) // phase II: blood-red dusk
+    sky(64800) // phase II: orange sunset
     setWorldMood(1)
   }
 }
@@ -66,7 +66,7 @@ export function startFight(isRetry: boolean) {
   G.runs++
   hintTimer = 0
   victoryMusicPlayed = false
-  sky(66600, true)
+  sky(61200, true)
   if (isRetry) {
     movePlayerTo({ newRelativePosition: SPAWN, cameraTarget: SPAWN_LOOK })
   }

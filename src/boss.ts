@@ -154,7 +154,7 @@ function buildRig(): Rig {
   // gameplay parts: always primitive so they stay readable on top of any model
   const core = part(pivot, 'sphere', GEO.core, GEO.coreSize, MODEL ? CORE_GOLD : M.vCore, undefined, false)
   const plates = [part(pivot, 'box', GEO.plateL, GEO.plateSize, M.vArmour, [0, -14, 0], false), part(pivot, 'box', GEO.plateR, GEO.plateSize, M.vArmour, [0, 14, 0], false)]
-  if (MODEL) {
+  if (MODEL && hasModel('rockChunk')) {
     // armour plates become basalt slabs (the molten wall model) bolted over his chest
     for (const pl of plates) {
       MeshRenderer.deleteFrom(pl)
@@ -197,7 +197,7 @@ function buildRig(): Rig {
   const orbit: Entity[] = []
   for (let i = 0; i < 6; i++) {
     const o = part(pivot, 'box', v(0, 3, 3), MODEL ? 0.45 : 0.6, i % 2 ? M.vArmour : M.vHorn, [rand(0, 90), rand(0, 90), 0], false)
-    if (MODEL) {
+    if (MODEL && hasModel('rockChunk')) {
       MeshRenderer.deleteFrom(o)
       model('rockChunk', o)
     }
@@ -240,26 +240,12 @@ function buildRig(): Rig {
 
 /** Children of the root that must not inherit Vorax's scale (particles, ground glow). */
 let unscaled: { e: Entity; size: number }[] = []
-let heatGlow: Entity
 
 function buildPresence(root: Entity) {
   // Solid body: the player can no longer walk (or put the camera) inside him
   const body = engine.addEntity()
   Transform.create(body, { parent: root, position: v(0, 2.3, 0.3), scale: v(4.4, 4.6, 4.4) })
   MeshCollider.setCylinder(body)
-  // Heat glow on the floor beneath him
-  heatGlow = engine.addEntity()
-  Transform.create(heatGlow, { parent: root, position: v(0, 0.02, 0.3), rotation: Quaternion.fromEulerDegrees(90, 0, 0) })
-  MeshRenderer.setPlane(heatGlow)
-  Material.setPbrMaterial(heatGlow, {
-    texture: Material.Texture.Common({ src: 'assets/textures/spark.png' }),
-    albedoColor: Color4.create(1, 0.35, 0.1, 0.85),
-    emissiveColor: Color4.create(1, 0.3, 0.05, 1),
-    emissiveIntensity: 2,
-    emissiveTexture: Material.Texture.Common({ src: 'assets/textures/spark.png' }),
-    transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND
-  })
-  unscaled.push({ e: heatGlow, size: 16 })
   // Embers pouring off his back, and a column of dark smoke
   const embers = engine.addEntity()
   Transform.create(embers, { parent: root, position: v(0, 3.2, 0) })
@@ -299,7 +285,7 @@ function buildPresence(root: Entity) {
 function updatePresence() {
   for (const u of unscaled) {
     const k = u.size / B.scale
-    Transform.getMutable(u.e).scale = u.e === heatGlow ? v(k * (1 + Math.sin(G.now * 2.4) * 0.05), k, 1) : v(k, k, k)
+    Transform.getMutable(u.e).scale = v(k, k, k)
   }
 }
 

@@ -64,7 +64,6 @@ export function buildWorld() {
     jadeFloor()
     battleFence()
   }
-  craterWall()
   if (!custom) {
     // --- jade tile floor: grout base + slightly raised tiles in three shades
     spawn({ shape: 'box', pos: v(c, 0.01, c), scale: v(size + 1.2, 0.02, size + 1.2), m: GROUT })
@@ -248,38 +247,6 @@ function battleFence() {
     // a low basalt curb along the base
     spawn({ shape: 'box', pos: v(cx, 0.15, cz), scale: v(dx ? len : 0.9, 0.3, dz ? len : 0.9), m: BASALT })
   }
-}
-
-/** A ring of jagged volcanic cliffs at the scene edge hides the outside world. */
-function craterWall() {
-  const W = WORLD
-  const ring: [number, number, number][] = [] // x, z, yaw
-  const inset = 4
-  const step = 7
-  for (let t = inset; t <= W - inset; t += step) {
-    ring.push([t, inset, 0], [t, W - inset, 180], [inset, t, 90], [W - inset, t, -90])
-  }
-  let i = 0
-  for (const [x, z, yaw] of ring) {
-    i++
-    const h = 16 + ((i * 37) % 11) + (i % 3) * 3
-    const w = 11 + (i % 4)
-    const holder = spawn({ pos: v(x, h * 0.42, z), euler: [((i * 13) % 9) - 4, yaw + ((i * 29) % 24) - 12, 90 + ((i * 7) % 10) - 5], scale: v(h, w, 6) })
-    const m = model('rockChunk', holder)
-    if (!m) {
-      MeshRenderer.setBox(holder)
-      applyMat(holder, BASALT)
-    }
-  }
-  // solid dark backing so no daylight leaks between the cliffs
-  const b = 1.2
-  for (const [x, z, sx, sz] of [
-    [W / 2, b, W, 1],
-    [W / 2, W - b, W, 1],
-    [b, W / 2, 1, W],
-    [W - b, W / 2, 1, W]
-  ])
-    spawn({ shape: 'box', pos: v(x, 11, z), scale: v(sx, 22, sz), m: BASALT })
 }
 
 /** Flat, tiled jade floor using the supplied jade texture (mirror-tiled so it's seamless). */

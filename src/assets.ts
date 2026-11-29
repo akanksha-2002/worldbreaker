@@ -41,7 +41,8 @@ export const ASSETS = {
   moltenPuddle: { src: 'assets/models/molten_pool.glb', scale: [1 / 2.5, 0.6, 1 / 2.05], offset: [0, 0.02, 0] } as AssetSlot,
   energyBall: { src: 'assets/models/energy_ball.glb', scale: 1 / 0.3 } as AssetSlot,
   /** basalt chunks (fragments, armour plates, debris) reuse the molten wall model */
-  rockChunk: { src: 'assets/models/rock_chunk.glb', scale: [1 / 0.6, 1 / 0.264, 1 / 0.146] } as AssetSlot,
+  rockChunk: { src: '', // retired: looked like glossy orange shards in-client
+    scale: [1 / 0.6, 1 / 0.264, 1 / 0.146] } as AssetSlot,
   crystalSpike: { src: '', scale: 1 } as AssetSlot,
   // Gauntlets on the native avatar's hands
   gauntletTitan: { src: 'assets/models/gauntlet_titan.glb', scale: 0.8, offset: [0, 0, 0], rotation: [0, 0, 0] } as AssetSlot,
