@@ -32,7 +32,10 @@ export const SFX = [
   'victory',
   'defeat',
   'start',
-  'clank'
+  'clank',
+  'wall_rise',
+  'roll',
+  'extract'
 ] as const
 export type SfxName = (typeof SFX)[number]
 

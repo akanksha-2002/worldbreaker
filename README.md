@@ -2,7 +2,7 @@
 
 **Break the world. Become its weapon.**
 
-A five-minute final boss fight built for the [Game Over 2026](https://itch.io/jam/game-over-2026) jam, running in the Decentraland World **`rgl45dcl.eth`**.
+A five-minute final boss fight in the Genesis Sanctuary, built for the [Game Over 2026](https://itch.io/jam/game-over-2026) jam, running in the Decentraland World **`rgl45dcl.eth`**.
 
 Vorax, the ancient guardian of the Genesis Heart, has started devouring the kingdom of Auralis. You don't carry a weapon. You smash the valley into fragments and throw them, reflect his own magic back at him, and burn away his corruption. Everything Vorax destroys gives you a new way to fight back.
 
@@ -48,17 +48,11 @@ The battlefield is one flat jade arena that never changes. Instead, Vorax keeps 
 
 You have 6 hearts, and the phase change restores one. If you lose, press **E** to retry instantly; the intro is skipped. Pip, your companion spirit, gives tips as you play, and Vorax's wind-ups get slightly longer if you're struggling.
 
-## Swapping in 3D models
+## Art
 
-The game is complete with built-in shapes, but every visual can be replaced with a GLB (e.g. from Meshy or Aholo):
+The game uses the team's original GLB models: Vorax (two forms), the Genesis Sanctuary battlefield, the Titan and Volt gauntlets, the rolling magma ball, the molten wall, the molten pool and the jade floor texture. [ASSETS.md](ASSETS.md) covers which supplied file is which, how each was optimized (about 270k triangles each before, 24k for Vorax after) and how each is fitted.
 
-1. Put the file in `assets/models/`.
-2. In `src/assets.ts`, set `src` for the slot (`vorax`, `voraxPhase2`, `crystal`, `rock`, `pillar`, `wall`, `container`, `tree`, `temple`, `arch`, `bridge`, …) and tune `scale` / `offset` / `rotation`.
-3. If the model has animations, put their clip names in `clips` (`idle`, `walk`, `slam`, `charge`, `roar`, `hit`, `death`).
-
-Hit boxes, colliders and Vorax's weak points (core and armour plates) stay as they are, so a model can't break the fight.
-
-**Budget for this 6×6-parcel scene:** about 360,000 triangles in total. Aim for Vorax ≤ 30k triangles and props ≤ 3k, with 1024 px textures. To change the world size, edit `WORLD` in `src/util.ts` and the parcel grid in `scene.json`; the whole layout scales from it. Raw Meshy exports are usually far heavier, so decimate them in Blender first.
+**About Moki:** Decentraland can't replace a player's avatar with a custom animated character. The supplied Moki model is also unrigged, so it would slide around without walking. Instead, players keep their own avatar and **wear the Titan and Volt gauntlets** on both hands, which swap when you change form. Moki's optimized model is kept in `art/moki.glb`.
 
 ## Running it locally
 
@@ -107,7 +101,7 @@ tools/
 
 - **Design:** WORLDBREAKER team: *add every creator's name here before submitting*
 - **Code:** written for this jam with AI-assisted development (allowed by the jam rules)
-- **Art:** all 3D content is built from Decentraland primitive shapes in code. There are no third-party models or textures. *If you add GLB models, credit their source and tool here.*
+- **3D art:** original models created by the WORLDBREAKER team with AI-assisted generation (*name the tools used, e.g. Meshy / Aholo*), then optimized for Decentraland. Effects and HUD are built in code.
 - **Audio:** all music and sound effects are original, synthesized from scratch by `tools/make_audio.py`. There are no samples or third-party audio.
 - Built with the [Decentraland SDK7](https://docs.decentraland.org).
 

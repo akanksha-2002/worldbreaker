@@ -1,7 +1,7 @@
 // Breakable environment (rocks, crystals, pillars, shortcut walls, energy containers) and pickups.
 import { engine, Entity, Transform, MeshCollider, MeshRenderer } from '@dcl/sdk/ecs'
 import { Vector3 } from '@dcl/sdk/math'
-import { M, MatDef, spawn, setVisible, v, rand, hdist, groundHeight, K } from './util'
+import { M, MatDef, spawn, setVisible, v, rand, hdist, groundHeight, P } from './util'
 import { G, addEnergy, CFG, pip } from './state'
 import { burst, flash, popup } from './effects'
 import { sfx } from './audio'
@@ -32,8 +32,9 @@ const items: Destructible[] = []
 
 function make(kind: DKind, lx: number, lz: number, opts: { yaw?: number; reward?: 'energy' | 'heart'; y?: number } = {}) {
   // layout coordinates are in the 64 m design space
-  const x = lx * K
-  const z = lz * K
+  const pp = P(lx, lz)
+  const x = pp.x
+  const z = pp.z
   const y = opts.y ?? groundHeight(x, z)
   const root = spawn({ pos: v(x, y, z), euler: [0, opts.yaw ?? rand(0, 360), 0] })
   const colliders: Entity[] = []

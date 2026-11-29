@@ -12,43 +12,52 @@ import { Quaternion, Vector3 } from '@dcl/sdk/math'
 
 export type AssetSlot = {
   src: string
-  scale?: number
+  /** uniform scale, or [x, y, z] for non-uniform fitting */
+  scale?: number | [number, number, number]
   offset?: [number, number, number]
   rotation?: [number, number, number]
   /** Optional animation clip names inside the GLB. Leave empty if the model has none. */
   clips?: Partial<Record<'idle' | 'walk' | 'slam' | 'charge' | 'roar' | 'hit' | 'death', string>>
 }
 
+// Measurements come from inspecting the optimized GLBs (see ASSETS.md):
+//  vorax / vorax_phase2  4.5 x 3.22 x 4.47, origin at the centre, faces +Z, feet at y = -1.61
+//  battlefield           80 x 24 x 64 (foundation clipped), floor at y = 3.53, tilted 1.64 deg (X) / 0.48 deg (Z);
+//                        open floor x -32..32, z -24..20 in model space
+//  molten_wall           0.60 (X) x 0.26 (Y) x 0.15 (Z), origin at the centre
+//  molten_pool           2.50 x 0.19 x 2.05 disc, origin at the centre
+//  energy_ball           0.30 diameter
+//  gauntlets             0.45 cube-ish, origin at the centre
+export const VORAX_MODEL_SCALE = 1.37 // model units -> rig units (the rig is then scaled by Vorax's size)
+
 export const ASSETS = {
-  // Vorax. Phase-2 model is optional; if empty the phase-1 model is tinted/scaled.
-  // Offset [0, -4.2, 2.2] puts a model whose origin is on the ground between its back feet
-  // (facing +Z) in the right place, because Vorax models hang off his body pivot. See ASSETS.md.
-  vorax: { src: '', scale: 1, offset: [0, -4.2, 2.2], rotation: [0, 0, 0], clips: {} } as AssetSlot,
-  voraxPhase2: { src: '', scale: 1, offset: [0, -4.2, 2.2], rotation: [0, 0, 0], clips: {} } as AssetSlot,
-  // ---- Battlefield (supplied): one continuous jade arena. Origin at the arena centre on the floor.
-  // When set, the built-in tiles/fence/pillars are hidden; the invisible boundary colliders stay.
-  battlefield: { src: '', scale: 1 } as AssetSlot,
-  // ---- Hazards (supplied). Each is authored at 1 m and scaled by the game:
-  //   moltenWall   1 m long (X) × 1 m tall (Y) × 1 m thick (Z), origin at bottom centre
-  //   moltenPuddle 1 m diameter disc, origin at centre on the floor
-  //   crystalSpike 1 m tall spike, origin at its base
-  //   energyBall   1 m diameter sphere, origin at centre
-  moltenWall: { src: '', scale: 1 } as AssetSlot,
-  moltenPuddle: { src: '', scale: 1 } as AssetSlot,
+  // Vorax hangs off his hip pivot; this offset puts the model's centre where the rig expects it.
+  vorax: { src: 'assets/models/vorax.glb', scale: VORAX_MODEL_SCALE, offset: [0, 0.27, 0.82], rotation: [0, 0, 0], clips: {} } as AssetSlot,
+  voraxPhase2: { src: 'assets/models/vorax_phase2.glb', scale: VORAX_MODEL_SCALE, offset: [0, 0.27, 0.82], rotation: [0, 0, 0], clips: {} } as AssetSlot,
+  // Battlefield: placed by world.ts (position/levelling) — scale/rotation here are applied under that.
+  battlefield: { src: 'assets/models/battlefield.glb', scale: 1, rotation: [0.48, 0, -1.64] } as AssetSlot,
+  // Hazards, fitted to a 1 m unit so the game can scale them freely
+  moltenWall: { src: 'assets/models/molten_wall.glb', scale: [1 / 0.6, 1 / 0.264, 1 / 0.146], offset: [0, 0.5, 0] } as AssetSlot,
+  moltenPuddle: { src: 'assets/models/molten_pool.glb', scale: [1 / 2.5, 0.6, 1 / 2.05], offset: [0, 0.02, 0] } as AssetSlot,
+  energyBall: { src: 'assets/models/energy_ball.glb', scale: 1 / 0.3 } as AssetSlot,
+  /** basalt chunks (fragments, armour plates, debris) reuse the molten wall model */
+  rockChunk: { src: 'assets/models/rock_chunk.glb', scale: [1 / 0.6, 1 / 0.264, 1 / 0.146] } as AssetSlot,
   crystalSpike: { src: '', scale: 1 } as AssetSlot,
-  energyBall: { src: '', scale: 1 } as AssetSlot,
-  // Breakable props (visual only; colliders stay primitive)
+  // Gauntlets on the native avatar's hands
+  gauntletTitan: { src: 'assets/models/gauntlet_titan.glb', scale: 0.55, offset: [0, 0, 0], rotation: [0, 0, 0] } as AssetSlot,
+  gauntletVolt: { src: 'assets/models/gauntlet_volt.glb', scale: 0.55, offset: [0, 0, 0], rotation: [0, 0, 0] } as AssetSlot,
+  // Moki is supplied but not used: Decentraland can't animate a custom player model (see README)
+  moki: { src: '', scale: 1 } as AssetSlot,
+  // Breakable props / scenery (not used on the jade battlefield)
   crystal: { src: '', scale: 1 } as AssetSlot,
   rock: { src: '', scale: 1 } as AssetSlot,
   pillar: { src: '', scale: 1 } as AssetSlot,
   wall: { src: '', scale: 1 } as AssetSlot,
   container: { src: '', scale: 1 } as AssetSlot,
-  // Scenery
   tree: { src: '', scale: 1 } as AssetSlot,
   temple: { src: '', scale: 1 } as AssetSlot,
   arch: { src: '', scale: 1 } as AssetSlot,
   bridge: { src: '', scale: 1 } as AssetSlot,
-  // Characters / attachments
   pip: { src: '', scale: 1 } as AssetSlot,
   gauntlet: { src: '', scale: 1 } as AssetSlot
 }
@@ -64,14 +73,15 @@ export function model(key: AssetKey, parent: Entity, collide = false): Entity | 
   const a = ASSETS[key]
   if (!a.src) return null
   const e = engine.addEntity()
-  const s = a.scale ?? 1
+  const sc = a.scale ?? 1
+  const s = typeof sc === 'number' ? [sc, sc, sc] : sc
   const o = a.offset ?? [0, 0, 0]
   const r = a.rotation ?? [0, 0, 0]
   Transform.create(e, {
     parent,
     position: Vector3.create(o[0], o[1], o[2]),
     rotation: Quaternion.fromEulerDegrees(r[0], r[1], r[2]),
-    scale: Vector3.create(s, s, s)
+    scale: Vector3.create(s[0], s[1], s[2])
   })
   GltfContainer.create(e, {
     src: a.src,

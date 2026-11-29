@@ -2,7 +2,7 @@
 import { engine, Entity, Transform } from '@dcl/sdk/ecs'
 import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { M, MatDef, applyMat, spawn, setVisible, v, rand, groundHeight, hdist, clampToArena, ARENA } from './util'
-import { model } from './assets'
+import { model, hasModel } from './assets'
 import { G, CFG, FragKind, addEnergy, pip } from './state'
 import { burst, flash, popup, shockRing, disc } from './effects'
 import { sfx } from './audio'
@@ -46,9 +46,20 @@ function fragMat(kind: FragKind): MatDef {
   return kind === 'crystal' ? M.crystalCyan : M.rock
 }
 
+/** Throwable terrain fragment: a basalt chunk (the molten wall model) or a primitive fallback. */
 function makeFragMesh(kind: FragKind, pos: Vector3, parent?: Entity): Entity {
+  if (hasModel('rockChunk')) {
+    const holder = spawn({ pos, scale: kind === 'crystal' ? v(0.5, 0.55, 0.5) : v(0.7, 0.5, 0.55), euler: [rand(0, 40), rand(0, 360), rand(0, 40)], parent })
+    model('rockChunk', holder)
+    return holder
+  }
   if (kind === 'crystal') return spawn({ shape: 'box', pos, scale: v(0.45, 0.8, 0.45), euler: [30, 0, 30], m: M.crystalCyan, parent })
   return spawn({ shape: 'box', pos, scale: v(0.75, 0.6, 0.65), euler: [20, 30, 10], m: M.rock, parent })
+}
+
+/** Removes an entity and any model children it holds. */
+function kill(e: Entity) {
+  engine.removeEntityWithChildren(e)
 }
 
 export function spawnFragment(kind: FragKind, at: Vector3, pop = false) {
@@ -56,7 +67,7 @@ export function spawnFragment(kind: FragKind, at: Vector3, pop = false) {
   const y = groundHeight(p.x, p.z) + 0.55
   if (fragments.length >= MAX_FRAGMENTS) {
     const old = fragments.shift()
-    if (old) engine.removeEntity(old.e)
+    if (old) kill(old.e)
   }
   const e = makeFragMesh(kind, v(p.x, y, p.z))
   fragments.push({ e, kind, pos: v(p.x, y, p.z), t: pop ? -0.4 : rand(0, 5) })
@@ -75,10 +86,30 @@ export function nearestFragment(p: Vector3, reach = 2.6): Fragment | null {
   return best
 }
 
+/** Picking up: the chunk flies from the floor up to Moki's shoulder. */
+type Lift = { e: Entity; from: Vector3; t: number }
+const lifts: Lift[] = []
 export function takeFragment(f: Fragment) {
   const i = fragments.indexOf(f)
   if (i >= 0) fragments.splice(i, 1)
-  engine.removeEntity(f.e)
+  lifts.push({ e: f.e, from: v(f.pos.x, f.pos.y, f.pos.z), t: 0 })
+  burst(v(f.pos.x, f.pos.y, f.pos.z), 4, M.dust, 2, 0.25, 3, 0.6)
+}
+function updateLifts(dt: number) {
+  const pt = Transform.getOrNull(engine.PlayerEntity)
+  for (let i = lifts.length - 1; i >= 0; i--) {
+    const l = lifts[i]
+    l.t += dt / 0.22
+    const to = pt ? v(pt.position.x, pt.position.y + 1.75, pt.position.z) : l.from
+    const k = Math.min(1, l.t)
+    const e = 1 - (1 - k) * (1 - k)
+    const tr = Transform.getMutable(l.e)
+    tr.position = v(l.from.x + (to.x - l.from.x) * e, l.from.y + (to.y - l.from.y) * e + Math.sin(k * Math.PI) * 0.6, l.from.z + (to.z - l.from.z) * e)
+    if (k >= 1) {
+      kill(l.e)
+      lifts.splice(i, 1)
+    }
+  }
 }
 
 // ---------------------------------------------------------------- carried fragment visual
@@ -90,7 +121,7 @@ let carryGlow = false
 function updateCarryVisual() {
   const want = G.carry ? G.carry.kind : null
   if (want !== carryKind) {
-    if (carryEntity) engine.removeEntity(carryEntity)
+    if (carryEntity) kill(carryEntity)
     carryEntity = null
     carryKind = want
     if (want) {
@@ -103,11 +134,11 @@ function updateCarryVisual() {
     // held low over the right shoulder so it never blocks the camera
     t.position = v(0.55, 1.75 + Math.sin(G.now * 4) * 0.06, -0.15)
     t.rotation = Quaternion.fromEulerDegrees(G.now * 90, G.now * 140, 0)
-    t.scale = carryKind === 'crystal' ? v(0.25, 0.45, 0.25) : v(0.4, 0.32, 0.35)
+    t.scale = hasModel('rockChunk') ? v(0.42, 0.3, 0.33) : carryKind === 'crystal' ? v(0.25, 0.45, 0.25) : v(0.4, 0.32, 0.35)
     const glow = G.energy >= CFG.enhanceCost
     if (glow !== carryGlow) {
       carryGlow = glow
-      applyMat(carryEntity, glow ? M.crystalGold : fragMat(carryKind!))
+      if (!hasModel('rockChunk')) applyMat(carryEntity, glow ? M.crystalGold : fragMat(carryKind!))
     }
   }
 }
@@ -155,6 +186,23 @@ function assistTarget(from: Vector3, dir: Vector3, maxAngle: number): BossTarget
   return best
 }
 
+/**
+ * Third-person cameras look down at the player, so throws often aim below a 7 m tall boss.
+ * If the player is facing Vorax horizontally (within 50 degrees) we home onto his weak point.
+ */
+function facingAssist(from: Vector3, dir: Vector3): BossTarget | null {
+  const ts = bossTargets().filter((t) => t.id !== 'body').sort((a, b) => b.priority - a.priority)
+  if (!ts.length) return null
+  const t = ts[0]
+  const hx = t.pos.x - from.x
+  const hz = t.pos.z - from.z
+  const hl = Math.hypot(hx, hz)
+  const dl = Math.hypot(dir.x, dir.z)
+  if (hl < 0.1 || dl < 0.1) return t
+  const cos = (hx * dir.x + hz * dir.z) / (hl * dl)
+  return cos > Math.cos((50 * Math.PI) / 180) && hl < 45 ? t : null
+}
+
 export function throwCarried() {
   if (!G.carry) return
   const pt = Transform.get(engine.PlayerEntity)
@@ -166,10 +214,13 @@ export function throwCarried() {
     enhanced = true
     G.energy -= CFG.enhanceCost
   }
-  const tgt = assistTarget(from, dir, 32)
+  const tgt = assistTarget(from, dir, 32) ?? facingAssist(from, dir)
   const e = makeFragMesh(kind, from)
-  if (enhanced) applyMat(e, M.crystalGold)
-  const speed = 30
+  if (enhanced) {
+    if (hasModel('rockChunk')) spawn({ shape: 'sphere', parent: e, scale: 1.6, m: M.trailGold })
+    else applyMat(e, M.crystalGold)
+  }
+  const speed = 32
   pprojs.push({
     e,
     kind,
@@ -215,7 +266,11 @@ export function fireDischarge() {
 }
 
 function launchReflect(at: Vector3, ultimate: boolean, oldTrail: Trail) {
-  const e = spawn({ shape: 'sphere', pos: at, scale: ultimate ? 3.2 : 1.6, m: M.projReflect })
+  const size = ultimate ? 4.4 : 2.4
+  const e = spawn({ pos: at })
+  const holder = spawn({ parent: e, scale: size })
+  if (!model('energyBall', holder)) spawn({ shape: 'sphere', parent: holder, m: M.projReflect })
+  spawn({ shape: 'sphere', parent: e, scale: size * 1.25, m: M.voltField })
   recolorTrail(oldTrail, M.trailBlue)
   pprojs.push({
     e,
@@ -284,7 +339,7 @@ function updatePlayerProjectiles(dt: number) {
       }
     }
     if (done) {
-      engine.removeEntity(p.e)
+      kill(p.e)
       removeTrail(p.trail)
       pprojs.splice(i, 1)
     }
@@ -361,6 +416,7 @@ export function fireBossProjectile(kind: BKind, from: Vector3) {
     trail: makeTrail(from, 7, radius * 1.3, kind === 'big' ? M.trailOrange : M.trailViolet)
   })
   sfx('projectile', 0.9, kind === 'big' ? 0.9 : 0.6)
+  if (kind === 'big') sfx('roll', 1)
 }
 
 export function playerChest(): Vector3 {
@@ -387,10 +443,7 @@ function explodeUltimate(at: Vector3) {
 }
 
 function removeBProj(b: BProj) {
-  for (const s of b.shards) engine.removeEntity(s)
-  for (const p of b.parts) engine.removeEntity(p)
-  engine.removeEntity(b.shell)
-  engine.removeEntity(b.root)
+  engine.removeEntityWithChildren(b.root)
 }
 
 function updateBossProjectiles(dt: number) {
@@ -525,14 +578,19 @@ function updateBossProjectiles(dt: number) {
   }
 }
 
+export function bossBallActive() {
+  return bprojs.some((b) => b.kind === 'big')
+}
+
 export function hasLiveUltimate() {
   return bprojs.some((b) => b.kind === 'ultimate') || pprojs.some((p) => p.kind === 'ultimate')
 }
 
 export function clearCombat() {
-  for (const f of fragments.splice(0)) engine.removeEntity(f.e)
+  for (const f of fragments.splice(0)) kill(f.e)
+  for (const l of lifts.splice(0)) kill(l.e)
   for (const p of pprojs.splice(0)) {
-    engine.removeEntity(p.e)
+    kill(p.e)
     removeTrail(p.trail)
   }
   for (const b of bprojs.splice(0)) {
@@ -558,6 +616,7 @@ export function combatSystem(dt: number) {
     tr.rotation = Quaternion.fromEulerDegrees(20, f.t * 60, 10)
   }
   updateCarryVisual()
+  updateLifts(dt)
   updatePlayerProjectiles(dt)
   updateBossProjectiles(dt)
 }

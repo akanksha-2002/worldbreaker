@@ -20,6 +20,7 @@ import { G, CFG, Form, pip } from './state'
 import { burst, disc, flash, popup, shockRing, crater } from './effects'
 import { sfx } from './audio'
 import { smashAt, spawnPickup } from './destructibles'
+import { model } from './assets'
 import { nearestFragment, takeFragment, throwCarried, fireDischarge, spawnFragment } from './combat'
 import { purify } from './corruption'
 import { bossSmash } from './boss'
@@ -56,30 +57,39 @@ export function markFormUsed(f: Form) {
   G.stats.formsUsed[f] = true
 }
 
-function gauntlet(anchor: AvatarAnchorPointType): Entity[] {
+type Hand = { root: Entity; pop: Entity; titan: Entity | null; volt: Entity | null; prim: Entity[] }
+const hands: Hand[] = []
+
+/** One gauntlet per hand: the supplied Titan/Volt GLBs (left hand mirrored by rotation). */
+function gauntlet(anchor: AvatarAnchorPointType, left: boolean): Entity[] {
   const root = engine.addEntity()
   Transform.create(root, {})
   AvatarAttach.create(root, { anchorPointId: anchor })
-  const fist = spawn({ shape: 'sphere', parent: root, scale: 0.2, m: M.titan })
-  const knuckle = spawn({ shape: 'sphere', parent: root, pos: v(0, -0.03, 0), scale: v(0.16, 0.1, 0.16), m: M.titanDark })
-  const ring = spawn({ shape: 'cyl', parent: root, pos: v(0, 0.08, 0), scale: v(0.2, 0.04, 0.2), m: M.goldGlow })
-  return [fist, knuckle, ring]
+  // 'pop' is scaled for the transformation flash; models sit inside it
+  const pop = spawn({ parent: root, rot: Quaternion.fromEulerDegrees(0, left ? 180 : 0, 0) })
+  const titan = model('gauntletTitan', pop)
+  const volt = model('gauntletVolt', pop)
+  const prim: Entity[] = []
+  if (!titan || !volt) {
+    prim.push(spawn({ shape: 'sphere', parent: pop, scale: 0.2, m: M.titan }))
+    prim.push(spawn({ shape: 'sphere', parent: pop, pos: v(0, -0.03, 0), scale: v(0.16, 0.1, 0.16), m: M.titanDark }))
+  }
+  hands.push({ root, pop, titan, volt, prim })
+  return prim
 }
 
 export function buildPlayerVisuals() {
-  gauntletL = gauntlet(AvatarAnchorPointType.AAPT_LEFT_HAND)
-  gauntletR = gauntlet(AvatarAnchorPointType.AAPT_RIGHT_HAND)
+  gauntletL = gauntlet(AvatarAnchorPointType.AAPT_LEFT_HAND, true)
+  gauntletR = gauntlet(AvatarAnchorPointType.AAPT_RIGHT_HAND, false)
   heart = spawn({ shape: 'box', parent: engine.PlayerEntity, pos: v(0, 1.3, 0.22), scale: v(0.12, 0.12, 0.12), euler: [45, 0, 45], m: M.crystalCyan })
   aura = spawn({ shape: 'cyl', parent: engine.PlayerEntity, pos: v(0, 0.05, 0), scale: v(1.6, 0.03, 1.6), m: M.titanRing })
   field = spawn({ shape: 'sphere', parent: engine.PlayerEntity, pos: v(0, 1.0, 0), scale: 3.2, m: M.voltField })
   setVisible(field, false)
   // Pip
-  pipRoot = spawn({ pos: pipPos, scale: 0.42 })
-  spawn({ shape: 'sphere', parent: pipRoot, scale: 0.42, m: M.pip })
-  spawn({ shape: 'sphere', parent: pipRoot, pos: v(-0.09, 0.05, 0.17), scale: v(0.08, 0.12, 0.06), m: M.black })
-  spawn({ shape: 'sphere', parent: pipRoot, pos: v(0.09, 0.05, 0.17), scale: v(0.08, 0.12, 0.06), m: M.black })
-  spawn({ shape: 'sphere', parent: pipRoot, pos: v(-0.07, 0.08, 0.2), scale: 0.025, m: M.white })
-  spawn({ shape: 'sphere', parent: pipRoot, pos: v(0.11, 0.08, 0.2), scale: 0.025, m: M.white })
+  // Pip: a tiny hovering golden spirit (about 0.22 m) — no face, just light
+  pipRoot = spawn({ pos: pipPos, scale: 0.5 })
+  spawn({ shape: 'sphere', parent: pipRoot, scale: 0.3, m: M.pip })
+  spawn({ shape: 'sphere', parent: pipRoot, scale: 0.44, m: M.trailGold })
   for (let i = 0; i < 3; i++) pipTail.push(spawn({ shape: 'sphere', pos: pipPos, scale: 0.08 - i * 0.02, m: M.pip }))
   ParticleSystem.create(pipRoot, {
     rate: 10,
@@ -97,8 +107,12 @@ function applyForm(f: Form, silent = false) {
   G.form = f
   const [a, b] = FORM_MAT[f]
   for (const g of [gauntletL, gauntletR]) {
-    applyMat(g[0], a)
-    applyMat(g[1], b)
+    if (g[0]) applyMat(g[0], a)
+    if (g[1]) applyMat(g[1], b)
+  }
+  for (const h of hands) {
+    if (h.titan) setVisible(h.titan, f === 'titan')
+    if (h.volt) setVisible(h.volt, f === 'volt')
   }
   applyMat(heart, f === 'titan' ? M.titan : M.volt)
   applyMat(aura, f === 'titan' ? M.titanRing : M.voltField)
@@ -176,7 +190,7 @@ function primary() {
       burst(v(front.x, g + 0.2, front.z), 4, M.dust, 3, 0.5, 2, 0.8)
       crater(v(front.x, g, front.z), 0.9, 2.5)
       if (Math.random() < 0.15) spawnPickup('shard', v(front.x + 0.8, 0, front.z))
-      sfx('smash', 0.9, 0.9)
+      sfx('extract', 1)
       markFormUsed('titan')
       if (G.stats.smashes++ === 0) pip('You tore a chunk out of the ground! Press E to grab it, then E again to throw it at Vorax!', 2, 4)
     } else sfx('stomp', 0.5, 1.4)
@@ -259,10 +273,7 @@ export function playerSystem(dt: number): { pressedE: boolean } {
   if (!pt) return { pressedE }
   transformT = Math.max(0, transformT - dt)
   const pop = 1 + transformT * 2.4
-  for (const g of [gauntletL, gauntletR]) {
-    const s = (G.form === 'titan' ? 0.22 : 0.18) * pop
-    Transform.getMutable(g[0]).scale = v(s, s, s)
-  }
+  for (const h of hands) Transform.getMutable(h.pop).scale = v(pop, pop, pop)
   const fieldOn = voltFieldActive()
   setVisible(field, fieldOn)
   if (fieldOn) {

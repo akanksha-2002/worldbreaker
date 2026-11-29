@@ -1,76 +1,57 @@
-# WORLDBREAKER: 3D asset spec
+# WORLDBREAKER: asset integration report
 
-Use this when generating models (Meshy, Aholo, Blender…). Every model plugs into a slot in `src/assets.ts`. Until a model is added, the built-in shapes are used, so you can add models one at a time.
+## Supplied files and what they are
 
-## Rules for every model
+Identified by inspecting the geometry, textures and rendered previews of each file:
 
-| Rule | Value |
-| --- | --- |
-| Format | `.glb` (binary glTF), saved in `assets/models/` |
-| Units | 1 unit = 1 metre. The player avatar is about **1.8 m** tall. |
-| Up / forward | **Y up**, model faces **+Z** |
-| Origin (pivot) | **On the ground, centred under the model**. Exception: Vorax (see below). |
-| Textures | **1024 px max** (512 px for small props), PNG or JPG, baked colour. Avoid separate normal/roughness maps unless you need them. |
-| Materials | 1–2 per model. Bright, saturated, stylized colours. Emissive for glowing crystals and cores. |
-| Collision | **None.** The game adds its own invisible colliders. |
-| File size | Under 5 MB each (Vorax under 10 MB) |
+| Supplied file | Asset | Raw size (m) | Raw triangles | Animation | Used as |
+| --- | --- | --- | --- | --- | --- |
+| `tex_mesh_11.glb` | Vorax (amber molten cracks) | 4.5 × 3.2 × 4.5 | 274,682 | none, unrigged | `assets/models/vorax.glb`, phase I |
+| `tex_mesh_13.glb` | Vorax variant (redder, more corrupted) | 4.5 × 3.1 × 4.5 | 269,086 | none, unrigged | `assets/models/vorax_phase2.glb`, phase II |
+| `tex_mesh_12.glb` | Genesis Sanctuary battlefield | 80 × 42 × 70 | 487,168 | none | `assets/models/battlefield.glb` |
+| `tex_mesh_9.glb` | Titan gauntlet | 0.45 | 260,124 | none | `assets/models/gauntlet_titan.glb` |
+| `tex_mesh_8.glb` | Volt gauntlet | 0.45 | 260,418 | none | `assets/models/gauntlet_volt.glb` |
+| `tex_mesh_7.glb` | Rolling magma energy ball | 0.3 | 255,112 | none | `assets/models/energy_ball.glb` |
+| `tex_mesh_6.glb` | Molten wall segment | 0.6 × 0.26 × 0.15 | 274,044 | none | `molten_wall.glb`, plus a 570-triangle `rock_chunk.glb` |
+| `tex_mesh_5.glb` | Molten corruption pool | 2.5 × 0.19 × 2.1 | 276,000 | none | `assets/models/molten_pool.glb` |
+| `tex_mesh_14.glb` | Jade floor texture (on a thin tile) | 0.3 × 0.3 | 281,158 | none | `assets/textures/jade_floor.jpg` (cropped, mirror-tiled) |
+| `tex_mesh_10.glb` | Moki | 0.32 tall | 263,208 | none, unrigged | optimized into `art/moki.glb`, **not used in-game** (see below) |
 
-The whole scene can hold about **360k triangles**. Raw Meshy/Aholo exports are often 50k–300k triangles each, so **decimate in Blender** before exporting (Decimate modifier → ratio until you reach the budget below).
+None of the GLBs had real emissive materials: the glow was only painted into the base colour. The pipeline creates an **emissive map** from the bright molten or cyan pixels, so lava, cracks and gauntlet energy actually glow in Decentraland.
 
-## The models you're supplying first
+**No throwable fragment model was supplied.** Fragments, armour plates, eruption shards and floating debris use `rock_chunk.glb`, a low-poly basalt chunk made from the molten wall model.
 
-The game already uses these five. Each is authored at **1 m**, and the game scales it to the size needed.
+## Optimized results
 
-| Slot | What | Author it as | Triangles | Notes |
-| --- | --- | --- | --- | --- |
-| `battlefield` | The whole jade-tiled arena floor, with its fence and monumental pillars | **84 × 84 m** play floor; the fence on its edge; pillars just outside. Origin at the **centre of the floor**, floor at y = 0. | ≤ 120k | Must stay flat. The game keeps its own invisible floor and boundary walls. Everything must fit inside **96 × 96 m**. |
-| `moltenWall` | A molten wall segment rising from the floor | **1 × 1 × 1 m** block (length along **X**, height **Y**), origin at the **bottom centre** | ≤ 1.5k | Stretched to about 4.5 m long and 2.8 m tall. Bright emissive lava with a darker crust. |
-| `moltenPuddle` | A pool of molten corruption | **1 m diameter** flat disc, origin at the centre, on the floor | ≤ 800 | Scaled to about 5–6 m. Make the edges irregular, since pools overlap each other. |
-| `crystalSpike` | A crystal spike erupting from the floor | **1 m tall**, about 0.5 m wide, origin at the **base** | ≤ 800 | Scaled to about 2–3 m. Cyan/pink emissive. |
-| `energyBall` | Vorax's rolling energy ball | **1 m diameter** sphere, origin at the centre | ≤ 1.5k | Scaled to about 2.8 m and **rolls**, so give it a visible surface pattern. |
+The originals are untouched. The optimized copies were made by decimating with MeshLab's texture-preserving quadric decimation, resizing textures to 1024/512/256 px JPEG, dropping the unused metallic-roughness maps and adding emissive maps. Every file passes glTF validation with 0 errors.
 
-## Other model slots
-
-### Characters
-
-| Slot | What | Real size | Triangles | Animations (optional) |
-| --- | --- | --- | --- | --- |
-| `vorax` | **Vorax, phase I.** A quadruped "living mountain" beast: rock armour, curved crystal horns, glowing violet chest core, long segmented tail. | ~6 m tall at the shoulders, ~11 m long without the tail. The game scales him ×1.2. | ≤ 30k | `idle`, `walk`, `slam`, `charge`, `roar`, `hit`, `death` |
-| `voraxPhase2` | Vorax, phase II (optional). The same beast but corrupted: darker, with glowing magenta cracks and bigger horns. | Same as above. The game scales him ×1.5. | ≤ 30k | Same clip names |
-| `pip` | Pip: a tiny floating golden spirit with big eyes and a glowing tail. | 0.25 m | ≤ 2k | `idle` |
-| `gauntlet` | Moki's magic gauntlet, worn on the player's hand: chunky stone fist with a glowing crystal. | 0.25 m | ≤ 2k | none |
-
-**Vorax specifics:**
-- **Pivot:** put his origin on the ground between his **back feet**, with him facing +Z. The slot's default offset `[0, -4.2, 2.2]` already lines that up with his gameplay points.
-- **Leave a gap for the core:** leave the chest open, or make it a separate glowing part. The game draws the **core** and the **two chest armour plates** on top of the model, so they stay readable and hittable.
-- **Animations:** export the clips with exactly these names. Without them, the game moves the whole model to rear up, lunge and stagger, which still works but looks stiffer.
-
-### Breakable props (visual only; the game handles breaking)
-
-| Slot | What | Real size | Triangles |
+| File | Triangles | Size | Textures |
 | --- | --- | --- | --- |
-| `rock` | Mossy boulder | 2 × 1.5 × 1.7 m | ≤ 1.5k |
-| `crystal` | Cluster of 3–4 cyan/pink crystals on a stone base | 1.8 m wide, 2.4 m tall | ≤ 1.5k |
-| `pillar` | Broken ancient temple pillar with gold inlay | 1.5 m wide, 5.5 m tall | ≤ 2k |
-| `wall` | Cracked ruin wall section | 3.2 × 3 × 1 m | ≤ 2k |
-| `container` | Golden energy chest / urn with a glowing centre | 1.2 m cube | ≤ 1.5k |
+| vorax.glb | 24,000 | 1.22 MB | 1024 colour + 1024 emissive |
+| vorax_phase2.glb | 24,000 | 1.06 MB | 1024 + 1024 |
+| battlefield.glb | 24,000 (hidden underground foundation removed) | 0.92 MB | 1024 |
+| gauntlet_titan.glb / gauntlet_volt.glb | 2,504 / 4,700 | 0.30 / 0.32 MB | 512 + 512 |
+| energy_ball.glb | 5,780 | 0.45 MB | 512 + 512 |
+| molten_wall.glb | 2,500 | 0.31 MB | 512 + 512 |
+| molten_pool.glb | 700 | 0.20 MB | 512 + 512 |
+| rock_chunk.glb | 570 | 0.10 MB | 256 + 256 |
+| **Total download** | | **≈ 5 MB** models + 0.8 MB audio | |
 
-### Arena scenery (placed around the edges)
+**Scene budget:** a 6 × 6-parcel scene allows about 360k triangles.
 
-| Slot | What | Real size | Triangles |
-| --- | --- | --- | --- |
-| `tree` | Stylized fantasy tree, pink or teal canopy | 5–7 m tall | ≤ 4k |
-| `arch` | Ancient stone arch | 6 m wide, 6 m tall | ≤ 3k |
-| `temple` | Ruined Genesis temple facade (back of the arena) | 28 × 14 × 5 m | ≤ 15k |
-| `bridge` | Small stone bridge | 3 × 9 m | ≤ 2k |
+- **Always on screen:** about 55k triangles (Vorax 24k, battlefield 24k, gauntlets about 7k).
+- **Worst case:** about 180k triangles, with 2 rolling balls, about 16 wall segments, about 70 pools and about 60 rock chunks all at once.
 
-Arena floor, cliffs and mountains: describe the look you want and I'll restyle the built-in versions, or add slots for them.
+To regenerate the optimized models, put the original files in `art/originals/` and run `python3 tools/optimize_models.py`. It needs `trimesh`, `pymeshlab` and `pygltflib`.
 
-## Adding a model
+## How each model is fitted (see `src/assets.ts`)
 
-1. Drop `vorax.glb` into `assets/models/`.
-2. In `src/assets.ts` set `vorax: { src: 'assets/models/vorax.glb', ... }`.
-3. Run the preview. If it's the wrong size or position, adjust `scale`, `offset` (metres) or `rotation` (degrees).
-4. If it has animations, list the clip names: `clips: { idle: 'Idle', walk: 'Walk', slam: 'Attack1' }`.
+- **Battlefield:** the raw floor is **tilted 1.64° / 0.48°** and has **holes**, as AI-generated meshes often do. The model is levelled by its slot rotation and sunk 0.28 m. A flat floor plane with the supplied **jade texture** sits on top, and that plane is the surface you actually walk on. The open floor is 60 × 42 m, and invisible walls follow the fence line.
+- **Vorax:** the model hangs off the rig's hip pivot (`VORAX_MODEL_SCALE = 1.37`). The game scales him ×1.6 in phase I (≈ 7 m tall) and ×1.85 in phase II (≈ 8 m). The **core and two armour plates were placed by measuring the model's chest**. The plates are basalt slabs, and the core is a glowing molten-gold sphere.
+- **Hazards:** each hazard model is fitted to a 1 m unit, so walls, pools and balls can be stretched to any size.
 
-In the README, credit the tool (e.g. "3D models generated with Meshy") and any third-party sources.
+## Adding or replacing a model
+
+1. Put the `.glb` in `assets/models/`.
+2. Set `src` for its slot in `src/assets.ts`, and adjust `scale`, `offset` and `rotation`. `scale` can be `[x, y, z]`.
+3. Vorax animation clips, if a rigged version is made later, go in `clips: { idle, walk, slam, charge, roar, hit, death }`. The game already calls them at the right moments.

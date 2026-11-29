@@ -8,7 +8,7 @@ import { M, spawn, setVisible, v, rand, hdist, groundHeight, yawTo, clampToArena
 import { G } from './state'
 import { burst, flash } from './effects'
 import { sfx } from './audio'
-import { model } from './assets'
+import { model, hasModel } from './assets'
 import { hurtPlayer } from './player'
 import { spawnFragment } from './combat'
 
@@ -127,7 +127,7 @@ function updateWalls(dt: number) {
         setVisible(w.root, true)
         setWallTransform(w, 0.01)
         burst(v(w.pos.x, w.pos.y + 0.4, w.pos.z), 6, M.moltenHot, 5, 0.35, 7, 0.9)
-        sfx('slam', 0.35, 1.6)
+        sfx('wall_rise', 0.6, rand(0.9, 1.1))
       }
     } else if (w.state === 'rise') {
       const k = 1 - Math.max(0, w.t) / 0.35
@@ -173,10 +173,18 @@ function getSpike(): Spike {
   for (const s of spikes) if (s.state === 'free') return s
   const root = spawn({ pos: v(0, -30, 0) })
   if (!model('crystalSpike', root)) {
-    spawn({ shape: 'cone', parent: root, pos: v(0, 0.5, 0), scale: v(0.55, 1, 0.55), rBot: 0.5, rTop: 0, m: M.spike })
-    spawn({ shape: 'cone', parent: root, pos: v(0.25, 0.3, 0.1), scale: v(0.3, 0.6, 0.3), rBot: 0.5, rTop: 0, euler: [0, 0, -25], m: M.crystalPink })
+    if (hasModel('rockChunk')) {
+      // basalt shards with molten seams (the molten wall model stood on end)
+      const a = spawn({ parent: root, pos: v(0, 0.5, 0), scale: v(0.55, 1, 0.5), euler: [0, rand(0, 180), 0] })
+      model('rockChunk', a)
+      const b = spawn({ parent: root, pos: v(0.3, 0.3, 0.1), scale: v(0.35, 0.6, 0.3), euler: [0, rand(0, 180), -22] })
+      model('rockChunk', b)
+    } else {
+      spawn({ shape: 'cone', parent: root, pos: v(0, 0.5, 0), scale: v(0.55, 1, 0.55), rBot: 0.5, rTop: 0, m: M.spike })
+      spawn({ shape: 'cone', parent: root, pos: v(0.25, 0.3, 0.1), scale: v(0.3, 0.6, 0.3), rBot: 0.5, rTop: 0, euler: [0, 0, -25], m: M.crystalPink })
+    }
   }
-  const mark = spawn({ shape: 'cyl', pos: v(0, -30, 0), m: M.spikeWarn })
+  const mark = spawn({ shape: 'cyl', pos: v(0, -30, 0), m: hasModel('rockChunk') ? M.moltenWarn : M.spikeWarn })
   const s: Spike = { root, mark, state: 'free', t: 0, pos: v(0, 0, 0), h: 1, drops: false, tilt: [0, 0] }
   setVisible(root, false)
   setVisible(mark, false)
@@ -220,9 +228,10 @@ function updateSpikes(dt: number) {
         s.t = 2.6
         setVisible(s.mark, false)
         setVisible(s.root, true)
-        flash(v(s.pos.x, s.pos.y + 0.8, s.pos.z), 1.6, M.spike, 0.2)
-        burst(v(s.pos.x, s.pos.y + 0.3, s.pos.z), 4, M.crystalCyan, 4, 0.2, 6, 0.7)
-        sfx('shatter', 0.4, 1.4)
+        flash(v(s.pos.x, s.pos.y + 0.8, s.pos.z), 1.6, M.moltenHot, 0.2)
+        burst(v(s.pos.x, s.pos.y + 0.3, s.pos.z), 5, M.rock, 5, 0.25, 6, 0.8)
+        burst(v(s.pos.x, s.pos.y + 0.3, s.pos.z), 3, M.moltenHot, 3, 0.12, 5, 0.6)
+        sfx('smash', 0.45, 1.3)
         if (pt && hdist(pt.position, s.pos) < 1.1 && pt.position.y < s.pos.y + s.h) hurtPlayer('spike', s.pos)
       }
     } else if (s.state === 'up') {
@@ -237,8 +246,8 @@ function updateSpikes(dt: number) {
         s.t = 0.01
       }
     } else if (s.state === 'shatter') {
-      burst(v(s.pos.x, s.pos.y + s.h * 0.5, s.pos.z), 7, M.spike, 5, 0.25, 5, 0.9)
-      sfx('shatter', 0.35, 1.2)
+      burst(v(s.pos.x, s.pos.y + s.h * 0.5, s.pos.z), 7, M.rock, 5, 0.25, 5, 0.9)
+      sfx('smash', 0.35, 1.5)
       if (s.drops) spawnFragment('crystal', s.pos, true)
       s.state = 'free'
       setVisible(s.root, false)

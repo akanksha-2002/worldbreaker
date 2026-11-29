@@ -1,21 +1,36 @@
-// Screen-space HUD: boss bar, hearts, timer, forms, energy, Pip, banners and result screens.
+// Restrained fantasy-action HUD: bronze, charcoal, muted gold, jade, amber and cyan.
+//   top centre    Vorax's name, health and armour/core status
+//   top right     vitality + countdown
+//   bottom centre one contextual instruction (or Pip's line)
+//   bottom left   the two forms (TITAN amber / VOLT cyan)
+//   bottom right  held fragment + energy
+//   centre        a small reticle
 import ReactEcs, { ReactEcsRenderer, UiEntity, Label } from '@dcl/sdk/react-ecs'
 import { Color4 } from '@dcl/sdk/math'
 import { G, CFG, Form } from './state'
 import { FIGHT_LIMIT } from './encounter'
+import { bossBallActive } from './combat'
+import { playerOnCorruption } from './corruption'
 
 const C = (h: string, a = 1) => {
   const c = Color4.fromHexString(h)
   return Color4.create(c.r, c.g, c.b, a)
 }
-const PANEL = C('#1A1030', 0.78)
-const GOLD = C('#FFC94A')
-const WHITE = C('#FFFFFF')
-const SOFT = C('#E8DDF8')
+const CHARCOAL = C('#16130F', 0.82)
+const CHARCOAL_SOFT = C('#16130F', 0.6)
+const BRONZE = C('#9C7A48')
+const BRONZE_DIM = C('#5E4A2E')
+const GOLD = C('#E3C27A')
+const IVORY = C('#EFE6D2')
+const MUTED = C('#B7AC95')
+const AMBER = C('#F0962E')
+const CYAN = C('#56D8F0')
+const JADE = C('#5FB894')
+const EMBER = C('#E8542A')
 
 const FORM_INFO: Record<Form, { name: string; ability: string; color: Color4 }> = {
-  titan: { name: 'TITAN', ability: 'Smash', color: C('#FF8A2B') },
-  volt: { name: 'VOLT', ability: 'Parry · hold: Discharge', color: C('#3FA9FF') }
+  titan: { name: 'TITAN', ability: 'Smash · tear out terrain', color: AMBER },
+  volt: { name: 'VOLT', ability: 'Reflect · hold to discharge', color: CYAN }
 }
 
 function fmt(t: number) {
@@ -25,59 +40,75 @@ function fmt(t: number) {
   return `${m}:${r < 10 ? '0' : ''}${r}`
 }
 
+function panel(extra: object = {}) {
+  return { borderRadius: 6, borderWidth: 1, borderColor: BRONZE_DIM, ...extra }
+}
+
+// ---------------------------------------------------------------- top centre
+
 function BossBar() {
   const pct = Math.max(0, G.bossHp / CFG.bossMaxHp)
-  const fill = G.phase === 1 ? C('#B388FF') : C('#FF4FD8')
+  const fill = G.phase === 1 ? AMBER : EMBER
   let status = ''
-  let statusColor = SOFT
-  if (G.mode === 'fight') {
-    if (G.pulseCountdown > 0) {
-      status = 'EXTINCTION PULSE INCOMING'
-      statusColor = C('#FF6060')
-    } else if (G.phase === 1 && !G.coreExposed) {
-      status = `ARMOUR  ${'■ '.repeat(G.armour)}${'□ '.repeat(Math.max(0, 4 - G.armour))}`
-      statusColor = GOLD
-    } else if (G.coreExposed) {
-      status = 'CORE EXPOSED'
-      statusColor = C('#FFE066')
-    }
+  let statusColor = MUTED
+  if (G.pulseCountdown > 0) {
+    status = 'EXTINCTION PULSE'
+    statusColor = EMBER
+  } else if (G.phase === 1 && !G.coreExposed) {
+    status = `ARMOUR  ${G.armour} / 4`
+    statusColor = GOLD
+  } else if (G.coreExposed) {
+    status = 'CORE EXPOSED'
+    statusColor = AMBER
+  }
+  const W = 720
+  const pips = []
+  if (G.phase === 1 && !G.coreExposed) {
+    for (let i = 0; i < 4; i++)
+      pips.push(<UiEntity key={`a${i}`} uiTransform={{ width: 22, height: 8, margin: { left: 3, right: 3 }, borderRadius: 2 }} uiBackground={{ color: i < G.armour ? GOLD : BRONZE_DIM }} />)
   }
   return (
-    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 26, left: 510 }, width: 900, height: 110, flexDirection: 'column', alignItems: 'center' }}>
-      <Label value={G.bossLabel} fontSize={26} color={WHITE} uiTransform={{ width: 900, height: 34 }} textAlign="middle-center" />
-      <UiEntity uiTransform={{ width: 900, height: 26, borderRadius: 13 }} uiBackground={{ color: C('#000000', 0.6) }}>
-        <UiEntity uiTransform={{ width: `${pct * 100}%`, height: '100%', borderRadius: 13 }} uiBackground={{ color: fill }} />
-        <UiEntity uiTransform={{ positionType: 'absolute', position: { left: 900 * (CFG.phase2At / CFG.bossMaxHp) - 2 }, width: 4, height: 26 }} uiBackground={{ color: WHITE }} />
-        <UiEntity uiTransform={{ positionType: 'absolute', position: { left: 900 * (CFG.pulseAt / CFG.bossMaxHp) - 1 }, width: 2, height: 26 }} uiBackground={{ color: C('#FF6060') }} />
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 22, left: (1920 - W) / 2 }, width: W, height: 86, flexDirection: 'column', alignItems: 'center' }}>
+      <Label value={G.bossLabel} fontSize={20} font="serif" color={GOLD} uiTransform={{ width: W, height: 26 }} textAlign="middle-center" />
+      <UiEntity uiTransform={panel({ width: W, height: 14, borderColor: BRONZE })} uiBackground={{ color: CHARCOAL }}>
+        <UiEntity uiTransform={{ width: `${pct * 100}%`, height: '100%', borderRadius: 5 }} uiBackground={{ color: fill }} />
+        <UiEntity uiTransform={{ positionType: 'absolute', position: { left: W * (CFG.phase2At / CFG.bossMaxHp) - 1 }, width: 2, height: 14 }} uiBackground={{ color: IVORY }} />
+        <UiEntity uiTransform={{ positionType: 'absolute', position: { left: W * (CFG.pulseAt / CFG.bossMaxHp) - 1 }, width: 2, height: 14 }} uiBackground={{ color: EMBER }} />
       </UiEntity>
-      <Label value={status} fontSize={20} color={statusColor} uiTransform={{ width: 900, height: 30 }} textAlign="middle-center" />
+      <UiEntity uiTransform={{ flexDirection: 'row', height: 28, alignItems: 'center', margin: { top: 4 } }}>
+        <Label value={status} fontSize={15} color={statusColor} uiTransform={{ height: 24, margin: { right: 10 } }} textAlign="middle-center" />
+        {pips}
+      </UiEntity>
     </UiEntity>
   )
 }
 
-function Hearts() {
+// ---------------------------------------------------------------- top right
+
+function Vitality() {
   const hearts = []
   for (let i = 0; i < CFG.maxHearts; i++) {
-    const full = i < G.hearts
     hearts.push(
       <UiEntity
         key={`h${i}`}
-        uiTransform={{ width: 26, height: 26, margin: { right: 6 }, borderRadius: 13 }}
-        uiBackground={{ color: full ? C('#FF4F7A') : C('#3A2A44', 0.8) }}
+        uiTransform={{ width: 16, height: 16, margin: { left: 4 }, borderRadius: 3, borderWidth: 1, borderColor: BRONZE }}
+        uiBackground={{ color: i < G.hearts ? C('#D9543A') : C('#2A221A') }}
       />
     )
   }
   const remaining = FIGHT_LIMIT - G.time
   return (
-    <UiEntity
-      uiTransform={{ positionType: 'absolute', position: { top: 140, left: 700 }, width: 520, height: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 14 }}
-      uiBackground={{ color: PANEL }}
-    >
-      <Label value={`TIME ${fmt(remaining)}`} fontSize={24} color={remaining < 30 ? C('#FF6060') : WHITE} uiTransform={{ width: 170, height: 40 }} textAlign="middle-center" />
-      <UiEntity uiTransform={{ flexDirection: 'row', height: 40, alignItems: 'center', margin: { left: 10 } }}>{hearts}</UiEntity>
+    <UiEntity uiTransform={panel({ positionType: 'absolute', position: { top: 26, right: 36 }, width: 230, height: 64, flexDirection: 'column', padding: 8 })} uiBackground={{ color: CHARCOAL }}>
+      <UiEntity uiTransform={{ flexDirection: 'row', width: 214, height: 22, alignItems: 'center', justifyContent: 'space-between' }}>
+        <Label value="VITALITY" fontSize={12} color={MUTED} uiTransform={{ height: 20 }} textAlign="middle-left" />
+        <Label value={fmt(remaining)} fontSize={18} font="serif" color={remaining < 30 ? EMBER : IVORY} uiTransform={{ height: 20 }} textAlign="middle-right" />
+      </UiEntity>
+      <UiEntity uiTransform={{ flexDirection: 'row', width: 214, height: 22, alignItems: 'center' }}>{hearts}</UiEntity>
     </UiEntity>
   )
 }
+
+// ---------------------------------------------------------------- bottom left: forms
 
 function Forms() {
   const forms: Form[] = ['titan', 'volt']
@@ -87,47 +118,74 @@ function Forms() {
     return (
       <UiEntity
         key={f}
-        uiTransform={{ width: 230, height: on ? 74 : 62, margin: { left: 8, right: 8 }, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', borderRadius: 12 }}
-        uiBackground={{ color: on ? info.color : C('#2A1E40', 0.85) }}
+        uiTransform={panel({ width: 200, height: on ? 58 : 48, margin: { right: 8 }, flexDirection: 'column', justifyContent: 'center', padding: { left: 12 }, borderColor: on ? info.color : BRONZE_DIM, borderWidth: on ? 2 : 1 })}
+        uiBackground={{ color: on ? C('#1E1912', 0.92) : CHARCOAL_SOFT }}
       >
-        <Label value={info.name} fontSize={on ? 26 : 20} color={on ? C('#1A1030') : SOFT} uiTransform={{ width: 230, height: 30 }} textAlign="middle-center" />
-        <Label value={info.ability} fontSize={15} color={on ? C('#1A1030') : C('#B8A8D0')} uiTransform={{ width: 230, height: 20 }} textAlign="middle-center" />
+        <Label value={info.name} fontSize={on ? 20 : 16} font="serif" color={on ? info.color : MUTED} uiTransform={{ height: 24 }} textAlign="middle-left" />
+        <Label value={info.ability} fontSize={12} color={on ? IVORY : C('#8E856F')} uiTransform={{ height: 16 }} textAlign="middle-left" />
       </UiEntity>
     )
   })
-  const energyPct = G.energy / CFG.maxEnergy
-  const carry = G.carry ? (G.carry.kind === 'crystal' ? 'CRYSTAL' : 'ROCK') : 'empty'
-  const enhanced = G.carry && G.energy >= CFG.enhanceCost
   return (
-    <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: 26, left: 560 }, width: 800, height: 190, flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
-      <UiEntity uiTransform={{ flexDirection: 'row', width: 800, height: 34, justifyContent: 'center', alignItems: 'center', margin: { bottom: 6 } }}>
-        <Label value={`HOLDING: ${carry}${enhanced ? '  (ENHANCED!)' : ''}`} fontSize={18} color={G.carry ? GOLD : C('#B8A8D0')} uiTransform={{ width: 360, height: 30 }} textAlign="middle-center" />
-        <Label value={`ENERGY ${Math.floor(G.energy)}/100`} fontSize={18} color={C('#9FE8FF')} uiTransform={{ width: 170, height: 30 }} textAlign="middle-right" />
-        <UiEntity uiTransform={{ width: 220, height: 16, margin: { left: 10 }, borderRadius: 8 }} uiBackground={{ color: C('#000000', 0.6) }}>
-          <UiEntity uiTransform={{ width: `${energyPct * 100}%`, height: '100%', borderRadius: 8 }} uiBackground={{ color: G.energy >= 30 ? C('#FFD55A') : C('#5FC8FF') }} />
-        </UiEntity>
-      </UiEntity>
-      <UiEntity uiTransform={{ flexDirection: 'row', width: 800, height: 78, justifyContent: 'center', alignItems: 'flex-end' }}>{items}</UiEntity>
-      <Label
-        value="LMB  Power    ·    E  Grab / Throw    ·    F  Transform    ·    Space  Jump"
-        fontSize={17}
-        color={SOFT}
-        uiTransform={{ width: 800, height: 30, margin: { top: 6 } }}
-        textAlign="middle-center"
-      />
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: 34, left: 560 }, height: 90, flexDirection: 'column', justifyContent: 'flex-end' }}>
+      <Label value="F  switch form" fontSize={12} color={MUTED} uiTransform={{ height: 18, margin: { bottom: 4 } }} textAlign="middle-left" />
+      <UiEntity uiTransform={{ flexDirection: 'row', alignItems: 'flex-end' }}>{items}</UiEntity>
     </UiEntity>
   )
 }
 
-function Pip() {
-  if (G.pip.t <= 0 || !G.pip.text) return null
+// ---------------------------------------------------------------- bottom right: action / fragment / energy
+
+function Action() {
+  const energyPct = G.energy / CFG.maxEnergy
+  const holding = !!G.carry
+  const enhanced = holding && G.energy >= CFG.enhanceCost
   return (
-    <UiEntity
-      uiTransform={{ positionType: 'absolute', position: { top: 330, right: 40 }, width: 440, height: 110, flexDirection: 'column', padding: { left: 16, right: 16, top: 8, bottom: 8 }, borderRadius: 16 }}
-      uiBackground={{ color: C('#FFD54A', 0.9) }}
-    >
-      <Label value="PIP" fontSize={18} color={C('#5A2A00')} uiTransform={{ width: 400, height: 22 }} textAlign="middle-left" />
-      <Label value={G.pip.text} fontSize={18} color={C('#2A1400')} uiTransform={{ width: 408, height: 72 }} textAlign="top-left" textWrap="wrap" />
+    <UiEntity uiTransform={panel({ positionType: 'absolute', position: { bottom: 34, right: 36 }, width: 300, height: 92, flexDirection: 'column', padding: 10 })} uiBackground={{ color: CHARCOAL }}>
+      <UiEntity uiTransform={{ flexDirection: 'row', width: 280, height: 26, alignItems: 'center' }}>
+        <UiEntity uiTransform={{ width: 14, height: 14, margin: { right: 8 }, borderRadius: 3, borderWidth: 1, borderColor: BRONZE }} uiBackground={{ color: holding ? (enhanced ? GOLD : AMBER) : C('#2A221A') }} />
+        <Label value={holding ? (enhanced ? 'FRAGMENT · EMPOWERED' : 'FRAGMENT READY') : 'NO FRAGMENT'} fontSize={14} color={holding ? IVORY : MUTED} uiTransform={{ height: 24 }} textAlign="middle-left" />
+      </UiEntity>
+      <UiEntity uiTransform={{ flexDirection: 'row', width: 280, height: 20, alignItems: 'center', margin: { top: 4 } }}>
+        <Label value="ENERGY" fontSize={12} color={MUTED} uiTransform={{ width: 60, height: 18 }} textAlign="middle-left" />
+        <UiEntity uiTransform={panel({ width: 210, height: 10 })} uiBackground={{ color: C('#0B0A08', 0.9) }}>
+          <UiEntity uiTransform={{ width: `${energyPct * 100}%`, height: '100%', borderRadius: 4 }} uiBackground={{ color: G.energy >= 30 ? CYAN : C('#2C7F8F') }} />
+          <UiEntity uiTransform={{ positionType: 'absolute', position: { left: 210 * 0.3 }, width: 1, height: 10 }} uiBackground={{ color: IVORY }} />
+        </UiEntity>
+      </UiEntity>
+      <Label value={G.form === 'titan' ? 'LMB smash   ·   E grab / throw' : 'LMB reflect   ·   hold LMB discharge   ·   E throw'} fontSize={12} color={MUTED} uiTransform={{ width: 280, height: 22, margin: { top: 4 } }} textAlign="middle-left" />
+    </UiEntity>
+  )
+}
+
+// ---------------------------------------------------------------- centre: reticle + contextual line
+
+function Reticle() {
+  const col = C('#E3C27A', 0.75)
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 540 - 9, left: 960 - 9 }, width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: col }}>
+      <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 6, left: 6 }, width: 2, height: 2, borderRadius: 1 }} uiBackground={{ color: col }} />
+    </UiEntity>
+  )
+}
+
+function contextLine(): { text: string; color: Color4 } | null {
+  if (G.pip.t > 0 && G.pip.text) return { text: G.pip.text, color: GOLD }
+  if (G.pulseCountdown > 0) return { text: 'Switch to VOLT and reflect the sphere', color: CYAN }
+  if (bossBallActive()) return { text: G.form === 'volt' ? 'Parry (LMB) as the ball reaches you' : 'Press F for VOLT — reflect the rolling ball', color: CYAN }
+  if (playerOnCorruption()) return { text: 'Molten ground! Step off — or VOLT discharge to purify it', color: EMBER }
+  if (!G.carry) return G.form === 'titan' ? { text: 'Smash the floor (LMB) to tear out a fragment', color: AMBER } : { text: 'Press F for TITAN to tear out a fragment', color: MUTED }
+  return { text: G.coreExposed ? 'Aim at his glowing core and throw (E)' : 'Aim at his chest armour and throw (E)', color: IVORY }
+}
+
+function Context() {
+  const c = contextLine()
+  if (!c) return null
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: 150, left: 0 }, width: 1920, height: 40, justifyContent: 'center', alignItems: 'center' }}>
+      <UiEntity uiTransform={panel({ height: 34, padding: { left: 16, right: 16 }, alignItems: 'center', justifyContent: 'center' })} uiBackground={{ color: CHARCOAL_SOFT }}>
+        <Label value={c.text} fontSize={16} color={c.color} uiTransform={{ height: 30 }} textAlign="middle-center" />
+      </UiEntity>
     </UiEntity>
   )
 }
@@ -137,9 +195,9 @@ function Banner() {
   const k = G.banner.t / G.banner.dur
   const alpha = Math.min(1, k * 4, (1 - k) * 8 + 0.2)
   return (
-    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 250, left: 0 }, width: 1920, height: 140, flexDirection: 'column', alignItems: 'center', opacity: alpha }}>
-      <Label value={G.banner.title} fontSize={56} color={GOLD} uiTransform={{ width: 1920, height: 76 }} textAlign="middle-center" />
-      <Label value={G.banner.sub} fontSize={26} color={WHITE} uiTransform={{ width: 1920, height: 40 }} textAlign="middle-center" />
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 250, left: 0 }, width: 1920, height: 90, flexDirection: 'column', alignItems: 'center', opacity: alpha }}>
+      <Label value={G.banner.title} fontSize={40} font="serif" color={GOLD} uiTransform={{ width: 1920, height: 52 }} textAlign="middle-center" />
+      <Label value={G.banner.sub} fontSize={17} color={IVORY} uiTransform={{ width: 1920, height: 26 }} textAlign="middle-center" />
     </UiEntity>
   )
 }
@@ -147,80 +205,93 @@ function Banner() {
 function Countdown() {
   if (G.pulseCountdown <= 0 || G.mode !== 'fight') return null
   return (
-    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 380, left: 860 }, width: 200, height: 160, alignItems: 'center', justifyContent: 'center' }}>
-      <Label value={`${Math.ceil(G.pulseCountdown)}`} fontSize={120} color={C('#FF5FD8')} uiTransform={{ width: 200, height: 160 }} textAlign="middle-center" />
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 360, left: 860 }, width: 200, height: 120, alignItems: 'center', justifyContent: 'center' }}>
+      <Label value={`${Math.ceil(G.pulseCountdown)}`} fontSize={84} font="serif" color={EMBER} uiTransform={{ width: 200, height: 120 }} textAlign="middle-center" />
     </UiEntity>
   )
 }
 
 function Overlays() {
   const out = []
-  if (G.hurtFlash > 0) out.push(<UiEntity key="hurt" uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%' }} uiBackground={{ color: C('#FF0030', G.hurtFlash * 0.5) }} />)
-  if (G.healFlash > 0) out.push(<UiEntity key="heal" uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%' }} uiBackground={{ color: C('#40FF90', G.healFlash * 0.25) }} />)
-  if (G.flashWhite > 0) out.push(<UiEntity key="white" uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%' }} uiBackground={{ color: C('#FFFFFF', Math.min(0.85, G.flashWhite)) }} />)
+  if (G.hurtFlash > 0) out.push(<UiEntity key="hurt" uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%' }} uiBackground={{ color: C('#B0200C', G.hurtFlash * 0.35) }} />)
+  if (G.healFlash > 0) out.push(<UiEntity key="heal" uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%' }} uiBackground={{ color: C('#5FB894', G.healFlash * 0.18) }} />)
+  if (G.flashWhite > 0) out.push(<UiEntity key="white" uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%' }} uiBackground={{ color: C('#FFF4DC', Math.min(0.8, G.flashWhite)) }} />)
   return out
 }
 
-function centerPanel(children: ReactEcs.JSX.Element[], height: number) {
+// ---------------------------------------------------------------- full-screen panels
+
+function centerPanel(children: ReactEcs.JSX.Element[], height: number, width = 760) {
   return (
     <UiEntity
-      uiTransform={{ positionType: 'absolute', position: { top: (1080 - height) / 2 - 40, left: 560 }, width: 800, height, flexDirection: 'column', alignItems: 'center', padding: 24, borderRadius: 24 }}
-      uiBackground={{ color: C('#140A26', 0.88) }}
+      uiTransform={panel({ positionType: 'absolute', position: { top: (1080 - height) / 2 - 30, left: (1920 - width) / 2 }, width, height, flexDirection: 'column', alignItems: 'center', padding: 28, borderColor: BRONZE, borderWidth: 2, borderRadius: 10 })}
+      uiBackground={{ color: C('#110E0A', 0.9) }}
     >
       {children}
     </UiEntity>
   )
 }
 
-function Line(props: { key?: string; text: string; size?: number; color?: Color4; h?: number }) {
-  return <Label value={props.text} fontSize={props.size ?? 22} color={props.color ?? SOFT} uiTransform={{ width: 740, height: props.h ?? 34 }} textAlign="middle-center" textWrap="wrap" />
+function Line(props: { key?: string; text: string; size?: number; color?: Color4; h?: number; serif?: boolean }) {
+  return <Label value={props.text} fontSize={props.size ?? 18} font={props.serif ? 'serif' : 'sans-serif'} color={props.color ?? MUTED} uiTransform={{ width: 700, height: props.h ?? 30 }} textAlign="middle-center" textWrap="wrap" />
+}
+
+function Divider(_props: { key?: string }) {
+  return <UiEntity uiTransform={{ width: 420, height: 1, margin: { top: 8, bottom: 8 } }} uiBackground={{ color: BRONZE_DIM }} />
 }
 
 function Title() {
   return centerPanel(
     [
-      <Line key="a" text="WORLDBREAKER" size={72} color={GOLD} h={90} />,
-      <Line key="b" text="Break the world. Become its weapon." size={28} color={WHITE} h={40} />,
-      <Line key="c" text="Vorax, the ancient guardian of the Genesis Heart, is devouring the kingdom of Auralis. You are Moki — the one creature who can wield its energy." size={20} h={64} />,
-      <Line key="d" text="TITAN · smash the ground or rocks into chunks, then throw them at his armour" size={21} color={C('#FFB060')} />,
-      <Line key="e" text="VOLT · parry his cannon — perfect timing sends it back" size={21} color={C('#7FD0FF')} />,
-      <Line key="f" text="VOLT · hold & release with 30 energy: discharge that purifies corruption" size={21} color={C('#7FD0FF')} />,
-      <Line key="g" text="LMB Power  ·  E Grab / Throw  ·  F Transform  ·  Space Jump" size={20} color={WHITE} h={44} />,
-      <Line key="h" text={`Press  E  to begin`} size={40} color={GOLD} h={64} />
+      <Line key="a" text="WORLDBREAKER" size={58} color={GOLD} h={76} serif />,
+      <Line key="b" text="Break the world. Become its weapon." size={20} color={IVORY} h={30} />,
+      <Divider key="dv" />,
+      <Line key="c" text="Vorax, guardian of the Genesis Heart, has turned on the sanctuary he was made to protect. Tear the battlefield apart and turn his power against him." size={16} h={52} />,
+      <Line key="d" text="TITAN   smash the floor, grab a fragment, throw it at his armour" size={16} color={AMBER} h={26} />,
+      <Line key="e" text="VOLT   reflect his magma balls · hold and release to discharge and purify" size={16} color={CYAN} h={26} />,
+      <Line key="g" text="LMB power   ·   E grab / throw   ·   F switch form   ·   Space jump" size={15} color={IVORY} h={36} />,
+      <Line key="h" text="Press  E  to begin" size={30} color={GOLD} h={52} serif />
     ],
-    560
+    480
   )
 }
 
 function Defeat() {
   return centerPanel(
     [
-      <Line key="a" text={G.defeatReason === 'time' ? 'THE KINGDOM WAS CONSUMED' : 'MOKI HAS FALLEN'} size={52} color={C('#FF6F9A')} h={80} />,
-      <Line key="b" text={G.defeatReason === 'time' ? 'Vorax finished his feast before you could stop him.' : 'Vorax overwhelmed you — but Auralis still believes in you.'} size={24} h={50} />,
-      <Line key="c" text={`Vorax health remaining: ${Math.ceil(G.bossHp)} / ${CFG.bossMaxHp}`} size={22} color={WHITE} />,
-      <Line key="d" text="Tip: press F for Volt and click as his orange sphere reaches you. Jump his shockwaves!" size={20} h={44} />,
-      <Line key="e" text={G.now > G.retryReadyAt ? 'Press  E  to try again' : '...'} size={38} color={GOLD} h={64} />
+      <Line key="a" text={G.defeatReason === 'time' ? 'THE SANCTUARY FALLS' : 'YOU HAVE FALLEN'} size={44} color={EMBER} h={64} serif />,
+      <Line key="b" text={G.defeatReason === 'time' ? 'Vorax consumed the Genesis Heart before you could stop him.' : 'Vorax overwhelmed you — but the Heart still answers your call.'} size={17} h={44} color={IVORY} />,
+      <Line key="c" text={`Vorax's health remaining   ${Math.ceil(G.bossHp)} / ${CFG.bossMaxHp}`} size={16} />,
+      <Line key="d" text="Tip: VOLT reflects his rolling balls for huge damage — and jump the molten waves." size={15} h={40} />,
+      <Line key="e" text={G.now > G.retryReadyAt ? 'Press  E  to try again' : ''} size={26} color={GOLD} h={48} serif />
     ],
-    380
+    340
   )
 }
 
 function Results() {
   const r = G.result
   if (!r) return null
-  const rows = r.breakdown.map(([k, n]) => <Line key={k} text={`${k}   ${n}`} size={19} h={26} />)
+  const rows = r.breakdown.map(([k, n]) => (
+    <UiEntity key={k} uiTransform={{ flexDirection: 'row', width: 420, height: 24, justifyContent: 'space-between' }}>
+      <Label value={k} fontSize={15} color={MUTED} uiTransform={{ height: 22 }} textAlign="middle-left" />
+      <Label value={`${n}`} fontSize={15} color={IVORY} uiTransform={{ height: 22 }} textAlign="middle-right" />
+    </UiEntity>
+  ))
   return centerPanel(
     [
-      <Line key="a" text="THE WORLD HAS BEEN SAVED" size={44} color={GOLD} h={64} />,
-      <Line key="b" text="From destruction, life returns." size={22} color={WHITE} />,
-      <Line key="c" text={`Completion time  ${fmt(r.time)}     ·     Hearts  ${r.hearts} / ${CFG.maxHearts}`} size={24} color={WHITE} h={40} />,
-      <Line key="d" text={`World purified  ${r.purifiedPct}%     ·     Perfect reflections  ${r.perfect}`} size={24} color={WHITE} h={40} />,
+      <Line key="a" text="VORAX IS DEFEATED" size={42} color={GOLD} h={60} serif />,
+      <Line key="b" text="The Genesis Heart is free. The sanctuary breathes again." size={17} color={IVORY} />,
+      <Divider key="d1" />,
+      <Line key="c" text={`Time  ${fmt(r.time)}      Vitality  ${r.hearts} / ${CFG.maxHearts}      Perfect reflections  ${r.perfect}`} size={17} color={IVORY} h={30} />,
+      <Line key="p" text={`Molten ground purified  ${r.purifiedPct}%`} size={15} h={26} />,
       ...rows,
-      <Line key="e" text={`${r.rank} RANK  —  ${r.title}`} size={46} color={r.rank === 'S' ? C('#FFE066') : C('#7DFFB0')} h={70} />,
-      <Line key="f" text={`SCORE  ${r.score} / 10000`} size={24} color={WHITE} />,
-      <Line key="g" text={G.now > G.retryReadyAt ? 'Press  E  to play again' : ''} size={32} color={GOLD} h={54} />
+      <Divider key="d2" />,
+      <Line key="e" text={`${r.rank}  ·  ${r.title}`} size={36} color={r.rank === 'S' ? GOLD : JADE} h={52} serif />,
+      <Line key="f" text={`${r.score} / 10000`} size={16} color={IVORY} h={24} />,
+      <Line key="g" text={G.now > G.retryReadyAt ? 'Press  E  to play again' : ''} size={24} color={GOLD} h={44} serif />
     ],
-    700
+    640
   )
 }
 
@@ -228,9 +299,11 @@ const Hud = () => (
   <UiEntity uiTransform={{ width: '100%', height: '100%' }}>
     {Overlays()}
     {G.mode === 'fight' ? BossBar() : null}
-    {G.mode === 'fight' ? Hearts() : null}
-    {G.mode === 'fight' || G.mode === 'title' ? Forms() : null}
-    {Pip()}
+    {G.mode === 'fight' ? Vitality() : null}
+    {G.mode === 'fight' ? Forms() : null}
+    {G.mode === 'fight' ? Action() : null}
+    {G.mode === 'fight' ? Reticle() : null}
+    {G.mode === 'fight' ? Context() : null}
     {Banner()}
     {Countdown()}
     {G.mode === 'title' ? Title() : null}

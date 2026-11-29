@@ -1,7 +1,7 @@
 // VORAX, THE WORLD DEVOURER — rig, animation, five attacks, armour, two phases, Extinction Pulse.
 import { engine, Entity, Transform } from '@dcl/sdk/ecs'
 import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
-import { M, MatDef, applyMat, spawn, setVisible, v, rand, pick, hdist, smooth, angleDiff, yawTo, forwardFromYaw, clamp, groundHeight, P, K } from './util'
+import { M, MatDef, applyMat, spawn, setVisible, v, rand, pick, hdist, smooth, angleDiff, yawTo, forwardFromYaw, clamp, groundHeight, P, K, ARENA } from './util'
 import { G, CFG, banner, pip, isAirborne } from './state'
 import { burst, flash, flyInto, popup, shockRing, crater, disc } from './effects'
 import { moltenWallLine, crystalEruption, clearHazards } from './hazards'
@@ -12,6 +12,9 @@ import { crushAround } from './destructibles'
 import { corruptArea, corruptCone, absorbAll, setCorruptionRate } from './corruption'
 import { flareCrystals } from './world'
 import { model, playClip, hasModel } from './assets'
+import { MeshRenderer } from '@dcl/sdk/ecs'
+import { mat } from './util'
+const CORE_GOLD = mat('#FFC060', { glow: '#FF9A20', ei: 3.5, a: 0.85 })
 
 export type HitKind = 'fragment' | 'reflect' | 'bolt' | 'smash' | 'ultimate'
 export type TargetId = 'plateL' | 'plateR' | 'core' | 'body'
@@ -39,10 +42,55 @@ const WAYPOINTS = [P(32, 42), P(22, 36), P(42, 36), P(32, 31), P(23, 27), P(41, 
 const INTRO_POS = P(32, 47)
 const PILLAR_POS = P(37, 51.5)
 /** Vorax's size. Phase II grows him further. Gameplay radii below all scale with it. */
-const BASE_SCALE = 1.6
-const PHASE2_SCALE = 2
-const PIVOT = v(0, 4.2, -2.2)
-const LANE = { minX: 13 * K, maxX: 51 * K, minZ: 24 * K, maxZ: 50 * K }
+const BASE_SCALE = 1.6 // ~7 m tall with the supplied model
+const PHASE2_SCALE = 1.85 // ~8 m
+/** True when the supplied Vorax GLB is used; the weak points are then fitted to that model. */
+const MODEL = hasModel('vorax')
+/**
+ * Rig geometry, in rig units (multiplied by Vorax's size). For the GLB these come from measuring
+ * the model: hips (pivot), chest core, armour plates over the chest, head and jaw.
+ */
+const GEO = MODEL
+  ? {
+      pivot: v(0, 1.93, -0.82),
+      core: v(0, -0.07, 2.67),
+      coreSize: 1.1,
+      coreR: 1.15,
+      plateL: v(-0.5, 0.02, 2.95),
+      plateR: v(0.5, 0.02, 2.95),
+      plateSize: v(0.8, 1.25, 0.35),
+      plateR2: 0.85,
+      head: v(0, 1.1, 3.15),
+      mouth: v(0, 0.76, 3.75),
+      body: v(0, 0.41, 1.23),
+      bodyR: 2.5,
+      feetL: v(-1.4, -1.93, 3.3),
+      feetR: v(1.4, -1.93, 3.3),
+      reach: 0.55, // front distances shrink to the model's body length
+      orbit: { r: 2.6, y: 1.6, z: 1.2 },
+      starY: 0.9
+    }
+  : {
+      pivot: v(0, 4.2, -2.2),
+      core: v(0, 0.6, 6.7),
+      coreSize: 2.2,
+      coreR: 1.5,
+      plateL: v(-0.75, 0.6, 7.3),
+      plateR: v(0.75, 0.6, 7.3),
+      plateSize: v(1.55, 2.7, 0.6),
+      plateR2: 1.5,
+      head: v(0, 2.4, 8.2),
+      mouth: v(0, 0, 0),
+      body: v(0, 1, 2.8),
+      bodyR: 4,
+      feetL: v(-2.6, -4.2, 6.3),
+      feetR: v(2.6, -4.2, 6.3),
+      reach: 1,
+      orbit: { r: 4.2, y: 3.2, z: 3 },
+      starY: 2.4
+    }
+const PIVOT = GEO.pivot
+const LANE = { minX: ARENA.minX + 5, maxX: ARENA.maxX - 5, minZ: ARENA.minZ + 5, maxZ: ARENA.maxZ - 5 }
 
 // ---------------------------------------------------------------- rig
 
@@ -104,11 +152,18 @@ function buildRig(): Rig {
   part(pivot, 'box', v(2.75, 3.35, 5.0), v(1.7, 0.25, 3.1), M.vArmourTrim, [0, 0, -10])
   const frontLegs = [leg(pivot, v(-2.6, 0.2, 5.6), 4.4, body), leg(pivot, v(2.6, 0.2, 5.6), 4.4, body)]
   // gameplay parts: always primitive so they stay readable on top of any model
-  const core = part(pivot, 'sphere', v(0, 0.6, 6.7), 2.2, M.vCore, undefined, false)
-  const plates = [part(pivot, 'box', v(-0.75, 0.6, 7.3), v(1.55, 2.7, 0.6), M.vArmour, [0, -14, 0], false), part(pivot, 'box', v(0.75, 0.6, 7.3), v(1.55, 2.7, 0.6), M.vArmour, [0, 14, 0], false)]
+  const core = part(pivot, 'sphere', GEO.core, GEO.coreSize, MODEL ? CORE_GOLD : M.vCore, undefined, false)
+  const plates = [part(pivot, 'box', GEO.plateL, GEO.plateSize, M.vArmour, [0, -14, 0], false), part(pivot, 'box', GEO.plateR, GEO.plateSize, M.vArmour, [0, 14, 0], false)]
+  if (MODEL) {
+    // armour plates become basalt slabs (the molten wall model) bolted over his chest
+    for (const pl of plates) {
+      MeshRenderer.deleteFrom(pl)
+      model('rockChunk', pl)
+    }
+  }
   const plateTrim = [part(plates[0], 'box', v(0, 0, 0.55), v(0.8, 0.85, 0.2), M.vArmourTrim, undefined, false), part(plates[1], 'box', v(0, 0, 0.55), v(0.8, 0.85, 0.2), M.vArmourTrim, undefined, false)]
   body.push(part(pivot, 'box', v(0, 1.8, 7.2), v(2.8, 2.6, 2.6), M.vBody))
-  const head = spawn({ parent: pivot, pos: v(0, 2.4, 8.2) })
+  const head = spawn({ parent: pivot, pos: GEO.head })
   body.push(part(head, 'box', v(0, 0.2, 1.0), v(3.0, 2.2, 2.8), M.vBody))
   body.push(part(head, 'box', v(0, 1.15, 1.5), v(3.3, 0.55, 1.2), M.vBodyDark, [-10, 0, 0]))
   const eyes = [part(head, 'box', v(-0.8, 0.55, 2.42), v(0.65, 0.42, 0.2), M.vEye, [0, 0, 12]), part(head, 'box', v(0.8, 0.55, 2.42), v(0.65, 0.42, 0.2), M.vEye, [0, 0, -12])]
@@ -140,7 +195,14 @@ function buildRig(): Rig {
   }
   part(prev, 'cone', v(0, 0, -0.6), v(0.9, 1.6, 0.9), M.vHornHot, [-90, 0, 0])
   const orbit: Entity[] = []
-  for (let i = 0; i < 6; i++) orbit.push(part(pivot, 'box', v(0, 3, 3), 0.6, i % 2 ? M.vArmour : M.vHorn, [rand(0, 90), rand(0, 90), 0], false))
+  for (let i = 0; i < 6; i++) {
+    const o = part(pivot, 'box', v(0, 3, 3), MODEL ? 0.45 : 0.6, i % 2 ? M.vArmour : M.vHorn, [rand(0, 90), rand(0, 90), 0], false)
+    if (MODEL) {
+      MeshRenderer.deleteFrom(o)
+      model('rockChunk', o)
+    }
+    orbit.push(o)
+  }
   const cracks: Entity[] = []
   for (const [x, y, z, rz] of [
     [-2.52, 1.2, 2.0, 30],
@@ -263,7 +325,8 @@ function yawQ() {
   return Quaternion.fromEulerDegrees(0, B.yaw, 0)
 }
 function rootPos() {
-  return v(B.pos.x + Math.sin(G.now * 60) * B.shake * 0.25, B.y, B.pos.z + Math.cos(G.now * 53) * B.shake * 0.25)
+  const bob = B.walking ? -Math.abs(Math.sin(B.legPhase)) * 0.09 * B.scale : 0
+  return v(B.pos.x + Math.sin(G.now * 60) * B.shake * 0.25, B.y + bob, B.pos.z + Math.cos(G.now * 53) * B.shake * 0.25)
 }
 function pivotToWorld(local: Vector3): Vector3 {
   const inRoot = Vector3.add(Vector3.rotate(local, pitchQ()), PIVOT)
@@ -273,17 +336,18 @@ function headToWorld(local: Vector3): Vector3 {
   return pivotToWorld(Vector3.add(v(0, 2.4, 8.2), Vector3.rotate(local, Quaternion.fromEulerDegrees(B.headPitch, 0, 0))))
 }
 export function bossCorePos() {
-  return pivotToWorld(v(0, 0.6, 6.7))
+  return pivotToWorld(GEO.core)
 }
 function mouthPos() {
-  return headToWorld(v(0, -0.7, 2.8))
+  return MODEL ? pivotToWorld(GEO.mouth) : headToWorld(v(0, -0.7, 2.8))
 }
 function frontPoint(dist: number) {
   const f = forwardFromYaw(B.yaw)
-  return v(B.pos.x + f.x * dist * B.scale, 0, B.pos.z + f.z * dist * B.scale)
+  const d = dist * GEO.reach * B.scale
+  return v(B.pos.x + f.x * d, 0, B.pos.z + f.z * d)
 }
 function frontFeet(): Vector3[] {
-  return [pivotToWorld(v(-2.6, -4.2, 6.3)), pivotToWorld(v(2.6, -4.2, 6.3))]
+  return [pivotToWorld(GEO.feetL), pivotToWorld(GEO.feetR)]
 }
 
 export function bossPosition() {
@@ -297,11 +361,11 @@ export function bossTargets(): BossTarget[] {
   const out: BossTarget[] = []
   if (!bossVisible() || B.state === 'intro') return out
   if (G.phase === 1 && !G.coreExposed) {
-    if (B.plates[0] > 0) out.push({ id: 'plateL', pos: pivotToWorld(v(-0.75, 0.6, 7.3)), r: 1.5 * B.scale, priority: 2 })
-    if (B.plates[1] > 0) out.push({ id: 'plateR', pos: pivotToWorld(v(0.75, 0.6, 7.3)), r: 1.5 * B.scale, priority: 2 })
+    if (B.plates[0] > 0) out.push({ id: 'plateL', pos: pivotToWorld(GEO.plateL), r: GEO.plateR2 * B.scale, priority: 2 })
+    if (B.plates[1] > 0) out.push({ id: 'plateR', pos: pivotToWorld(GEO.plateR), r: GEO.plateR2 * B.scale, priority: 2 })
   }
-  out.push({ id: 'core', pos: bossCorePos(), r: 1.5 * B.scale, priority: 1 })
-  out.push({ id: 'body', pos: pivotToWorld(v(0, 1, 2.8)), r: 4 * B.scale, priority: 0 })
+  out.push({ id: 'core', pos: bossCorePos(), r: GEO.coreR * B.scale, priority: 1 })
+  out.push({ id: 'body', pos: pivotToWorld(GEO.body), r: GEO.bodyR * B.scale, priority: 0 })
   return out
 }
 
@@ -373,7 +437,7 @@ export function bossTakeHit(h: Hit) {
     if (B.plates[i] <= 0) i = 1 - i
     B.plates[i] = Math.max(0, B.plates[i] - h.armour)
     G.armour = B.plates[0] + B.plates[1]
-    const at = pivotToWorld(v(i === 0 ? -0.75 : 0.75, 0.6, 7.3))
+    const at = pivotToWorld(i === 0 ? GEO.plateL : GEO.plateR)
     B.recoil = 0.8
     G.lastBossDamageAt = G.now
     if (B.plates[i] <= 0) {
@@ -486,6 +550,14 @@ function hideCracks() {
   for (const c of cracks) setVisible(c, false)
 }
 
+const taught = new Set<Attack>()
+/** Each attack's hint is shown only the first time it's used in a run. */
+function teach(a: Attack, text: string, prio = 2, dur = 3) {
+  if (taught.has(a)) return
+  taught.add(a)
+  pip(text, prio, dur)
+}
+
 function beginAttack(a: Attack) {
   B.attack = a
   B.sub = 'warn'
@@ -507,7 +579,7 @@ function beginAttack(a: Attack) {
       sfx('roar', 0.9, 1)
       sfx('warn', 0.6)
       setClip('slam')
-      if (B.attacksDone < 2) pip('EARTHSHATTER! Get out of the red — or JUMP the shockwave!', 2, 3)
+      teach('slam', 'EARTHSHATTER — leave the red zone, or JUMP the shockwave')
       break
     }
     case 'charge': {
@@ -522,7 +594,7 @@ function beginAttack(a: Attack) {
       B.headPitchTarget = 16
       sfx('roar', 1, 1.1)
       setClip('roar')
-      pip('RAMPAGE! He is locking on — dodge sideways out of the lane!', 2, 2.6)
+      teach('charge', 'RAMPAGE — step sideways out of the lane')
       break
     }
     case 'cannon': {
@@ -531,7 +603,7 @@ function beginAttack(a: Attack) {
       B.pitchTarget = -8
       sfx('pulse_charge', 0.8, 1.3)
       setClip('roar')
-      pip(G.form === 'volt' ? 'Cannon! Raise your field right as it reaches you to send it back!' : "He's charging his cannon! Press F for Volt and send it back!", 3, 3)
+      teach('cannon', 'His cannon! Press F for VOLT and parry the ball as it reaches you', 3, 3.5)
       break
     }
     case 'breath': {
@@ -539,7 +611,7 @@ function beginAttack(a: Attack) {
       B.headPitchTarget = -20
       sfx('breath', 0.6, 0.7)
       setClip('roar')
-      pip('Corruption Breath! Move — or purify it with a Volt discharge!', 2, 2.8)
+      teach('breath', 'Molten corruption — step off it, or VOLT discharge (hold LMB) to purify')
       break
     }
   }
@@ -850,7 +922,9 @@ function updateTransition(dt: number) {
     }
     for (const e of R.eyes) applyMat(e, M.vEyeAngry)
     for (const h of R.hornParts) applyMat(h, M.vHornHot)
-    flash(core(), 12, M.vCrack, 0.6)
+    for (const o of R.orbit) setVisible(o, true) // floating rock debris torn loose by his energy
+    flash(core(), 12, M.moltenHot, 0.6)
+    burst(core(), 24, M.moltenHot, 12, 0.35, 10, 1.6)
     shockRing(v(B.pos.x, 0, B.pos.z), 2, 24, 1.1, M.trailViolet, 0.7, 1.2)
     crystalEruption(v(B.pos.x, 0, B.pos.z), 12, 7 * B.scale, { warn: 0.3, height: 3, drops: 2 })
     music('phase2')
@@ -1005,9 +1079,10 @@ function updateDying(dt: number) {
   if (B.stage === 1 && B.t > 1.2) {
     B.stage = 2
     for (const c of R.cracks) {
-      setVisible(c, true)
+      setVisible(c, !MODEL)
       applyMat(c, M.white)
     }
+    if (MODEL) B.pitchTarget = 18 // he sags forward as the energy tears him apart
     sfx('armour_crack', 1, 0.6)
   }
   B.shake = Math.min(1.5, B.t * 0.35)
@@ -1050,7 +1125,7 @@ export function bossBeginIntro(skip: boolean) {
 }
 
 export function resetBoss() {
-  delayed.length = 0
+  delayed.length = 0 // (attack hints stay learnt across retries)
   Object.assign(B, {
     state: 'hidden',
     pos: v(INTRO_POS.x, 0, INTRO_POS.z),
@@ -1107,7 +1182,7 @@ export function resetBoss() {
   }
   if (R.model1) setVisible(R.model1, true)
   if (R.model2) setVisible(R.model2, false)
-  for (const o of R.orbit) setVisible(o, true)
+  for (const o of R.orbit) setVisible(o, !MODEL)
   for (const e of R.eyes) applyMat(e, M.vEye)
   applyMat(R.core, M.vCore)
   hideTelegraph()
@@ -1218,15 +1293,19 @@ function animate(dt: number) {
   if (B.walking) B.legPhase += dt * (B.attack === 'charge' ? 14 : 7)
   const legSwing = B.walking ? Math.sin(B.legPhase) * 22 : 0
   if (B.walking && B.attack !== 'charge' && Math.sin(B.legPhase) * Math.sin(B.legPhase - dt * 7) < 0) {
-    sfx('stomp', 0.7, rand(0.9, 1.1))
-    burst(frontPoint(4), 3, M.dust, 3, 0.35, 2, 0.6)
+    sfx('stomp', 0.8, rand(0.85, 1.05))
+    const feet = frontFeet()
+    const f = feet[Math.sin(B.legPhase) > 0 ? 0 : 1]
+    burst(v(f.x, 0.2, f.z), 4, M.dust, 3, 0.4, 2, 0.7)
+    B.shake = Math.max(B.shake, 0.15)
   }
   const pawing = B.attack === 'charge' && B.sub === 'warn' ? Math.sin(B.paw) * 28 : 0
   const root = Transform.getMutable(R.root)
   root.position = rootPos()
   root.rotation = yawQ()
   root.scale = v(B.scale, B.scale, B.scale)
-  Transform.getMutable(R.pivot).rotation = Quaternion.fromEulerDegrees(B.pitch + B.recoil * -8 + B.stagger * 12 + breathe * 0.4, 0, Math.sin(G.now * 30) * B.stagger * 3)
+  const sway = B.walking ? Math.sin(B.legPhase) * 2.2 : 0
+  Transform.getMutable(R.pivot).rotation = Quaternion.fromEulerDegrees(B.pitch + B.recoil * -8 + B.stagger * 12 + breathe * 0.4, 0, Math.sin(G.now * 30) * B.stagger * 3 + sway)
   Transform.getMutable(R.head).rotation = Quaternion.fromEulerDegrees(B.headPitch + breathe - B.stagger * 15, Math.sin(G.now * 0.7) * 6, 0)
   Transform.getMutable(R.jaw).rotation = Quaternion.fromEulerDegrees(B.jaw + B.stagger * 20, 0, 0)
   Transform.getMutable(R.frontLegs[0]).rotation = Quaternion.fromEulerDegrees(legSwing - B.pitch * 0.6 + pawing, 0, 0)
@@ -1244,7 +1323,7 @@ function animate(dt: number) {
   for (let i = 0; i < R.orbit.length; i++) {
     const a = G.now * 0.9 + (i * Math.PI * 2) / R.orbit.length
     const tr = Transform.getMutable(R.orbit[i])
-    tr.position = v(Math.cos(a) * 4.2, 3.2 + Math.sin(G.now * 2 + i) * 0.5, 3 + Math.sin(a) * 4.2)
+    tr.position = v(Math.cos(a) * GEO.orbit.r, GEO.orbit.y + Math.sin(G.now * 2 + i) * 0.5, GEO.orbit.z + Math.sin(a) * GEO.orbit.r)
     tr.rotation = Quaternion.fromEulerDegrees(G.now * 40 + i * 30, G.now * 60, 0)
   }
   const cs = 2.2 * (1 + Math.sin(G.now * (G.coreExposed ? 8 : 3)) * (G.coreExposed ? 0.12 : 0.05))
@@ -1252,7 +1331,7 @@ function animate(dt: number) {
   if (B.stunned || B.state === 'exhausted') {
     for (let i = 0; i < R.stars.length; i++) {
       const a = G.now * 4 + (i * Math.PI * 2) / 3
-      Transform.getMutable(R.stars[i]).position = v(Math.cos(a) * 1.6, 2.4, 1 + Math.sin(a) * 1.6)
+      Transform.getMutable(R.stars[i]).position = v(Math.cos(a) * 1.3, GEO.starY, 0.5 + Math.sin(a) * 1.3)
     }
   }
   if (telegraphOn) {

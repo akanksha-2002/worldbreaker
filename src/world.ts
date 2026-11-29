@@ -1,6 +1,6 @@
 // The battlefield: one continuous, flat, jade-tiled arena ringed by a decorative fence and
 // monumental pillars. It never changes — all of the fight's complexity comes from Vorax.
-import { engine, Entity, Transform, MeshCollider, ParticleSystem, CameraModeArea, CameraType } from '@dcl/sdk/ecs'
+import { engine, Entity, Transform, MeshCollider, MeshRenderer, Material, TextureWrapMode, ParticleSystem, CameraModeArea, CameraType } from '@dcl/sdk/ecs'
 import { Color4, Quaternion } from '@dcl/sdk/math'
 import { M, MatDef, mat, applyMat, spawn, v, WORLD, ARENA } from './util'
 import { model } from './assets'
@@ -55,8 +55,12 @@ export function buildWorld() {
   // Ground with the one physical floor collider
   spawn({ shape: 'box', pos: v(c, -0.5, c), scale: v(W, 1, W), m: PLINTH, collider: true })
 
-  const root = spawn({ pos: v(c, 0, c) })
+  // The Genesis Sanctuary model: its floor sits at y = 3.53 in model space and is levelled by the
+  // slot rotation; we drop it 0.28 m so its uneven AI-generated floor never pokes through our own
+  // flat jade floor (which is the surface the player actually walks on).
+  const root = spawn({ pos: v((A.minX + A.maxX) / 2, -3.53 - 0.28, (A.minZ + A.maxZ) / 2 + 2) })
   const custom = model('battlefield', root)
+  if (custom) jadeFloor()
   if (!custom) {
     // --- jade tile floor: grout base + slightly raised tiles in three shades
     spawn({ shape: 'box', pos: v(c, 0.01, c), scale: v(size + 1.2, 0.02, size + 1.2), m: GROUT })
@@ -140,16 +144,53 @@ export function buildWorld() {
   // Drifting jade motes for atmosphere
   const motes = spawn({ pos: v(c, 3, c) })
   ParticleSystem.create(motes, {
-    rate: 12,
+    rate: 8,
     lifetime: 5,
-    maxParticles: 60,
+    maxParticles: 40,
     initialSize: { start: 0.12, end: 0.22 },
     initialVelocitySpeed: { start: 0.1, end: 0.4 },
     gravity: -0.03,
-    initialColor: { start: Color4.create(0.5, 1, 0.85, 1), end: Color4.create(1, 0.9, 0.5, 1) },
+    initialColor: { start: Color4.create(1, 0.75, 0.35, 1), end: Color4.create(1, 0.5, 0.2, 1) },
     colorOverTime: { start: Color4.create(1, 1, 1, 0.9), end: Color4.create(1, 1, 1, 0) },
     shape: ParticleSystem.Shape.Box({ size: v(size, 5, size) })
   })
+}
+
+/** Flat, tiled jade floor using the supplied jade texture (mirror-tiled so it's seamless). */
+function jadeFloor() {
+  const A = ARENA
+  const cx = (A.minX + A.maxX) / 2
+  const cz = (A.minZ + A.maxZ) / 2
+  const w = A.maxX - A.minX + 5
+  const d = A.maxZ - A.minZ + 5
+  const tile = 6 // metres per texture repeat
+  const ru = w / tile
+  const rv = d / tile
+  const floor = engine.addEntity()
+  Transform.create(floor, { position: v(cx, 0.02, cz), rotation: Quaternion.fromEulerDegrees(90, 0, 0), scale: v(w, d, 1) })
+  MeshRenderer.setPlane(floor, [0, 0, ru, 0, ru, rv, 0, rv, 0, 0, ru, 0, ru, rv, 0, rv])
+  Material.setPbrMaterial(floor, {
+    texture: Material.Texture.Common({ src: 'assets/textures/jade_floor.jpg', wrapMode: TextureWrapMode.TWM_MIRROR }),
+    albedoColor: Color4.create(0.92, 1, 0.95, 1),
+    metallic: 0.05,
+    roughness: 0.55
+  })
+  // large flagstone grout lines and a bronze border
+  const GROUT_LINE = mat('#0E2620', { r: 0.95 })
+  const BRONZE = mat('#8C6A3C', { m: 0.75, r: 0.4 })
+  for (let x = A.minX - 2.5 + tile; x < A.maxX + 2.5 - 0.5; x += tile) spawn({ shape: 'box', pos: v(x, 0.025, cz), scale: v(0.1, 0.006, d), m: GROUT_LINE })
+  for (let z = A.minZ - 2.5 + tile; z < A.maxZ + 2.5 - 0.5; z += tile) spawn({ shape: 'box', pos: v(cx, 0.025, z), scale: v(w, 0.006, 0.1), m: GROUT_LINE })
+  for (const [x, z, sx, sz] of [
+    [cx, A.minZ - 0.4, w - 4, 0.3],
+    [cx, A.maxZ + 0.4, w - 4, 0.3],
+    [A.minX - 0.4, cz, 0.3, d - 4],
+    [A.maxX + 0.4, cz, 0.3, d - 4]
+  ])
+    spawn({ shape: 'box', pos: v(x, 0.03, z), scale: v(sx, 0.01, sz), m: BRONZE })
+  // a bronze-and-jade medallion marks the centre
+  spawn({ shape: 'cyl', pos: v(cx, 0.03, cz), scale: v(10, 0.01, 10), m: BRONZE })
+  spawn({ shape: 'cyl', pos: v(cx, 0.035, cz), scale: v(9.4, 0.01, 9.4), m: mat('#2F6B58', { r: 0.4, m: 0.1 }) })
+  spawn({ shape: 'cyl', pos: v(cx, 0.04, cz), scale: v(4, 0.01, 4), m: BRONZE })
 }
 
 // ---------------------------------------------------------------- mood

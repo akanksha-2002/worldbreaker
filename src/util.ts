@@ -267,13 +267,16 @@ export function forwardFromYaw(yawDeg: number) {
 // Walkable area of the arena (the cliffs sit outside it).
 /** Scene size in metres. Must equal scene.json's parcel grid × 16 (6 × 6 parcels = 96 m). */
 export const WORLD = 96
-/** Layout scale: the valley was designed at 64 m; every layout position is multiplied by K. */
-export const K = WORLD / 64
-/** A layout position (in the 64 m design space) converted to real scene coordinates. */
+/** The open jade floor inside the Genesis Sanctuary model (measured from the battlefield GLB). */
+export const ARENA = { minX: 18, maxX: 78, minZ: 27, maxZ: 69 }
+export const ARENA_CENTER = { x: (ARENA.minX + ARENA.maxX) / 2, z: (ARENA.minZ + ARENA.maxZ) / 2 }
+/** Gameplay layout was designed on a 64 m map whose arena spanned 6..58; K maps sizes onto the real arena. */
+export const K = (ARENA.maxX - ARENA.minX + ARENA.maxZ - ARENA.minZ) / 2 / 52
+/** A layout position (in the 64 m design space) converted to real arena coordinates. */
 export function P(x: number, z: number, y = 0) {
-  return Vector3.create(x * K, y, z * K)
+  return Vector3.create(ARENA.minX + ((x - 6) / 52) * (ARENA.maxX - ARENA.minX), y, ARENA.minZ + ((z - 6) / 52) * (ARENA.maxZ - ARENA.minZ))
 }
-export const ARENA = { minX: 6, maxX: WORLD - 6, minZ: 6, maxZ: WORLD - 6 }
+
 
 type HeightBlock = { minX: number; maxX: number; minZ: number; maxZ: number; top: number }
 type Ramp = { minX: number; maxX: number; minZ: number; maxZ: number; axis: 'x' | 'z'; from: number; to: number }

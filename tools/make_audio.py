@@ -346,6 +346,20 @@ def sfx():
     S['start'] = mix(kick(0.6, 100, 30), at(brass(note(nn('D4')), 0.3), 0.0, int(SR * 0.8)), at(brass(note(nn('A4')), 0.5), 0.15, int(SR * 0.8)))
     d = 0.4
     S['clank'] = mix(osc(1400, d, 'square') * env(int(SR * d), 0.001, 0.15) * 0.3, osc(2100, d) * env(int(SR * d), 0.001, 0.25) * 0.4, hp(noise(d), 2000) * env(int(SR * d), 0.001, 0.05) * 0.5)
+    # molten wall erupting: deep rumble + lava crackle
+    d = 1.4
+    crackle = hp(noise(d), 2500) * (rng.uniform(0, 1, int(SR * d)) > 0.985) * 3.0
+    S['wall_rise'] = mix(lp(noise(d), 220) * env(int(SR * d), 0.15, 1.0, 0.4, 0.3) * 1.6, osc(sweep(45, 70, d), d, 'saw') * env(int(SR * d), 0.2, 1.0) * 0.4, crackle * env(int(SR * d), 0.05, 1.2))
+    # rolling magma ball: heavy rumble with a rotation pulse
+    d = 2.6
+    t = t_axis(d)
+    S['roll'] = lp(noise(d), 160) * (0.6 + 0.4 * np.sin(2 * np.pi * 5 * t)) * env(int(SR * d), 0.2, 2.0, 0.6, 0.4) * 1.8 + osc(38, d) * env(int(SR * d), 0.2, 2.2) * 0.5
+    # tearing a chunk out of the floor: crunch + rising stone pop
+    d = 0.7
+    S['extract'] = mix(kick(0.45, 110, 38) * 1.1, bp(noise(d), 500, 2500) * env(int(SR * d), 0.001, 0.25) * 0.9, at(osc(sweep(180, 420, 0.2), 0.2, 'tri') * env(int(SR * 0.2), 0.01, 0.18) * 0.4, 0.12, int(SR * d)))
+    # a metallic clang layered into the perfect reflection
+    clang = sum(osc(f, 1.2) * a for f, a in [(523, 0.5), (1397, 0.35), (2093, 0.25), (3203, 0.15)]) * env(int(SR * 1.2), 0.001, 1.1)
+    S['perfect'] = mix(S['perfect'], clang * 0.8)
     for k in ('transform_bloom', 'seed', 'shield_up', 'shield_break', 'swoosh'):
         S.pop(k, None)
     for k, x in S.items():

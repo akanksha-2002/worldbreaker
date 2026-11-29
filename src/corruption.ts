@@ -8,7 +8,7 @@ import { inRiver } from './world'
 import { hasModel, model } from './assets'
 
 type CellState = 'healthy' | 'warning' | 'corrupted' | 'restored'
-type Cell = { e: Entity; lava: Entity | null; d: number; x: number; z: number; y: number; state: CellState; t: number; ix: number; iz: number }
+type Cell = { e: Entity; lava: Entity | null; d: number; grow: number; shrink: number; x: number; z: number; y: number; state: CellState; t: number; ix: number; iz: number }
 
 const SIZE = 5
 const ORIGIN_X = ARENA.minX
@@ -59,7 +59,7 @@ export function buildCorruption() {
         setVisible(holder, false)
         lava = holder
       }
-      const c: Cell = { e, lava, d: pd, x, z, y: h, state: 'healthy', t: 0, ix, iz }
+      const c: Cell = { e, lava, d: pd, grow: 1, shrink: 0, x, z, y: h, state: 'healthy', t: 0, ix, iz }
       grid[ix].push(c)
       cells.push(c)
     }
@@ -67,6 +67,14 @@ export function buildCorruption() {
 }
 
 function setState(c: Cell, s: CellState, t = 0) {
+  // pools grow out of the floor when they form, and shrink away when purified
+  if (s === 'corrupted' && c.state !== 'corrupted') c.grow = 0
+  if (c.state === 'corrupted' && s === 'restored' && c.lava) {
+    c.shrink = 0.45
+    c.state = s
+    c.t = t
+    return
+  }
   c.state = s
   c.t = t
   if (c.lava) setVisible(c.lava, s === 'corrupted')
@@ -184,7 +192,23 @@ export function corruptionSystem(dt: number, onHurt: (reason: string) => void) {
       }
     } else if (c.state === 'corrupted' && !c.lava) {
       Transform.getMutable(c.e).scale.y = 0.09 + Math.sin(G.now * 3 + c.x * 0.7 + c.z) * 0.03
-    } else if (c.state === 'restored') {
+    }
+    if (c.state === 'corrupted' && c.lava && c.grow < 1) {
+      c.grow = Math.min(1, c.grow + dt / 0.8)
+      const k = 0.25 + 0.75 * (1 - (1 - c.grow) * (1 - c.grow))
+      Transform.getMutable(c.lava).scale = v(c.d * k, 1, c.d * k)
+    }
+    if (c.shrink > 0 && c.lava) {
+      c.shrink -= dt
+      const k = Math.max(0.01, c.shrink / 0.45)
+      Transform.getMutable(c.lava).scale = v(c.d * k, 1, c.d * k)
+      if (c.shrink <= 0) {
+        setVisible(c.lava, false)
+        setVisible(c.e, true)
+        applyMat(c.e, M.jadeGlow)
+      }
+    }
+    if (c.state === 'restored') {
       c.t -= dt
       if (c.t <= 0) setState(c, 'healthy')
     }
