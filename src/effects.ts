@@ -1,0 +1,282 @@
+// Lightweight scripted visual effects: debris, shock rings, flashes, floating text.
+import { engine, Entity, Transform, TextShape, Billboard, BillboardMode } from '@dcl/sdk/ecs'
+import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
+import { M, MatDef, applyMat, spawn, setVisible, v, rand, groundHeight } from './util'
+
+// ---------------------------------------------------------------- debris
+
+type MV = Vector3.MutableVector3
+type Debris = { e: Entity; pos: MV; vel: MV; spin: MV; rot: MV; life: number; size: number; active: boolean }
+const debris: Debris[] = []
+const MAX_DEBRIS = 70
+
+function getDebris(): Debris {
+  for (const d of debris) if (!d.active) return d
+  if (debris.length < MAX_DEBRIS) {
+    const e = spawn({ shape: 'box', pos: v(0, -20, 0), scale: 0.3 })
+    const d: Debris = { e, pos: v(0, 0, 0), vel: v(0, 0, 0), spin: v(0, 0, 0), rot: v(0, 0, 0), life: 0, size: 0.3, active: false }
+    debris.push(d)
+    return d
+  }
+  // recycle the oldest-looking one
+  let best = debris[0]
+  for (const d of debris) if (d.life < best.life) best = d
+  return best
+}
+
+export function burst(pos: Vector3, count: number, m: MatDef, speed = 6, size = 0.3, up = 6, life = 1.4) {
+  for (let i = 0; i < count; i++) {
+    const d = getDebris()
+    d.active = true
+    d.pos = v(pos.x, pos.y, pos.z)
+    const a = Math.random() * Math.PI * 2
+    const s = speed * rand(0.4, 1)
+    d.vel = v(Math.cos(a) * s, up * rand(0.5, 1.2), Math.sin(a) * s)
+    d.spin = v(rand(-400, 400), rand(-400, 400), rand(-400, 400))
+    d.rot = v(rand(0, 360), rand(0, 360), 0)
+    d.size = size * rand(0.6, 1.3)
+    d.life = life * rand(0.7, 1.2)
+    applyMat(d.e, m)
+    setVisible(d.e, true)
+  }
+}
+
+/** Pieces that fly from `from` points into a target (used when Vorax consumes the world). */
+type Flyer = { e: Entity; from: Vector3; to: () => Vector3; t: number; dur: number; size: number; arc: number }
+const flyers: Flyer[] = []
+
+export function flyInto(from: Vector3, to: () => Vector3, m: MatDef, dur = 1.4, size = 0.7) {
+  const e = spawn({ shape: 'box', pos: from, scale: size, m, euler: [rand(0, 90), rand(0, 90), 0] })
+  flyers.push({ e, from: v(from.x, from.y, from.z), to, t: 0, dur, size, arc: rand(3, 7) })
+}
+
+// ---------------------------------------------------------------- rings / discs
+
+type Ring = {
+  parts: Entity[]
+  center: Vector3
+  r0: number
+  r1: number
+  t: number
+  dur: number
+  thick: number
+  height: number
+  onUpdate?: (r: number) => void
+}
+const rings: Ring[] = []
+const ringPool: Entity[][] = []
+const SEGMENTS = 22
+
+export function shockRing(
+  center: Vector3,
+  r0: number,
+  r1: number,
+  dur: number,
+  m: MatDef,
+  thick = 0.5,
+  height = 0.6,
+  onUpdate?: (r: number) => void
+) {
+  const parts = ringPool.pop() ?? []
+  if (parts.length === 0) {
+    for (let i = 0; i < SEGMENTS; i++) parts.push(spawn({ shape: 'box', pos: v(0, -20, 0) }))
+  }
+  for (const p of parts) {
+    applyMat(p, m)
+    setVisible(p, true)
+  }
+  rings.push({ parts, center: v(center.x, center.y, center.z), r0, r1, t: 0, dur, thick, height, onUpdate })
+}
+
+type Disc = { e: Entity; center: Vector3; r0: number; r1: number; t: number; dur: number; h: number }
+const discs: Disc[] = []
+const discPool: Entity[] = []
+
+export function disc(center: Vector3, r0: number, r1: number, dur: number, m: MatDef, h = 0.08) {
+  const e = discPool.pop() ?? spawn({ shape: 'cyl', pos: v(0, -20, 0) })
+  applyMat(e, m)
+  setVisible(e, true)
+  discs.push({ e, center: v(center.x, center.y, center.z), r0, r1, t: 0, dur, h })
+}
+
+// ---------------------------------------------------------------- flashes
+
+type Flash = { e: Entity; pos: Vector3; size: number; t: number; dur: number }
+const flashes: Flash[] = []
+const flashPool: Entity[] = []
+
+export function flash(pos: Vector3, size: number, m: MatDef = M.white, dur = 0.35) {
+  const e = flashPool.pop() ?? spawn({ shape: 'sphere', pos: v(0, -20, 0) })
+  applyMat(e, m)
+  setVisible(e, true)
+  flashes.push({ e, pos: v(pos.x, pos.y, pos.z), size, t: 0, dur })
+}
+
+// ---------------------------------------------------------------- floating text
+
+type Popup = { e: Entity; pos: Vector3; t: number; dur: number }
+const popups: Popup[] = []
+const popupPool: Entity[] = []
+
+export function popup(pos: Vector3, text: string, color: Color4 = Color4.White(), size = 4, dur = 1.2) {
+  let e = popupPool.pop()
+  if (!e) {
+    e = engine.addEntity()
+    Transform.create(e, { position: pos })
+    Billboard.create(e, { billboardMode: BillboardMode.BM_ALL })
+  }
+  TextShape.createOrReplace(e, {
+    text,
+    fontSize: size,
+    textColor: color,
+    outlineWidth: 0.25,
+    outlineColor: Color3.create(0.1, 0.05, 0.15)
+  })
+  setVisible(e, true)
+  popups.push({ e, pos: v(pos.x, pos.y, pos.z), t: 0, dur })
+}
+
+// ---------------------------------------------------------------- update
+
+export function clearEffects() {
+  for (const d of debris) {
+    d.active = false
+    setVisible(d.e, false)
+  }
+  for (const r of rings.splice(0)) {
+    for (const p of r.parts) setVisible(p, false)
+    ringPool.push(r.parts)
+  }
+  for (const d of discs.splice(0)) {
+    setVisible(d.e, false)
+    discPool.push(d.e)
+  }
+  for (const f of flashes.splice(0)) {
+    setVisible(f.e, false)
+    flashPool.push(f.e)
+  }
+  for (const p of popups.splice(0)) {
+    setVisible(p.e, false)
+    popupPool.push(p.e)
+  }
+  for (const f of flyers.splice(0)) engine.removeEntity(f.e)
+}
+
+export function effectsSystem(dt: number) {
+  // debris
+  for (const d of debris) {
+    if (!d.active) continue
+    d.life -= dt
+    d.vel.y -= 22 * dt
+    d.pos.x += d.vel.x * dt
+    d.pos.y += d.vel.y * dt
+    d.pos.z += d.vel.z * dt
+    const g = groundHeight(d.pos.x, d.pos.z) + d.size * 0.5
+    if (d.pos.y < g) {
+      d.pos.y = g
+      d.vel.y = Math.abs(d.vel.y) * 0.3
+      d.vel.x *= 0.6
+      d.vel.z *= 0.6
+    }
+    d.rot.x += d.spin.x * dt
+    d.rot.y += d.spin.y * dt
+    d.rot.z += d.spin.z * dt
+    const shrink = Math.min(1, d.life / 0.35)
+    const t = Transform.getMutable(d.e)
+    t.position = v(d.pos.x, d.pos.y, d.pos.z)
+    t.rotation = Quaternion.fromEulerDegrees(d.rot.x, d.rot.y, d.rot.z)
+    const s = Math.max(0.001, d.size * shrink)
+    t.scale = v(s, s, s)
+    if (d.life <= 0) {
+      d.active = false
+      setVisible(d.e, false)
+    }
+  }
+  // flyers
+  for (let i = flyers.length - 1; i >= 0; i--) {
+    const f = flyers[i]
+    f.t += dt
+    const k = Math.min(1, f.t / f.dur)
+    const e = k * k
+    const to = f.to()
+    const t = Transform.getMutable(f.e)
+    t.position = v(
+      f.from.x + (to.x - f.from.x) * e,
+      f.from.y + (to.y - f.from.y) * e + Math.sin(k * Math.PI) * f.arc,
+      f.from.z + (to.z - f.from.z) * e
+    )
+    t.rotation = Quaternion.fromEulerDegrees(f.t * 300, f.t * 200, 0)
+    const s = f.size * (1 - k * 0.6)
+    t.scale = v(s, s, s)
+    if (k >= 1) {
+      engine.removeEntity(f.e)
+      flyers.splice(i, 1)
+    }
+  }
+  // rings
+  for (let i = rings.length - 1; i >= 0; i--) {
+    const r = rings[i]
+    r.t += dt
+    const k = Math.min(1, r.t / r.dur)
+    const rad = r.r0 + (r.r1 - r.r0) * k
+    const seg = ((2 * Math.PI * rad) / SEGMENTS) * 1.05
+    for (let s = 0; s < r.parts.length; s++) {
+      const a = (s / r.parts.length) * Math.PI * 2
+      const t = Transform.getMutable(r.parts[s])
+      t.position = v(r.center.x + Math.cos(a) * rad, r.center.y + r.height * 0.5 * (1 - k * 0.5), r.center.z + Math.sin(a) * rad)
+      t.rotation = Quaternion.fromEulerDegrees(0, (-a * 180) / Math.PI + 90, 0)
+      t.scale = v(seg, r.height * (1 - k * 0.6), r.thick)
+    }
+    if (r.onUpdate) r.onUpdate(rad)
+    if (k >= 1) {
+      for (const p of r.parts) setVisible(p, false)
+      ringPool.push(r.parts)
+      rings.splice(i, 1)
+    }
+  }
+  // discs
+  for (let i = discs.length - 1; i >= 0; i--) {
+    const d = discs[i]
+    d.t += dt
+    const k = Math.min(1, d.t / d.dur)
+    const rad = d.r0 + (d.r1 - d.r0) * (1 - (1 - k) * (1 - k))
+    const t = Transform.getMutable(d.e)
+    t.position = v(d.center.x, d.center.y + 0.06, d.center.z)
+    t.scale = v(rad * 2, d.h * (1 - k), rad * 2)
+    if (k >= 1) {
+      setVisible(d.e, false)
+      discPool.push(d.e)
+      discs.splice(i, 1)
+    }
+  }
+  // flashes
+  for (let i = flashes.length - 1; i >= 0; i--) {
+    const f = flashes[i]
+    f.t += dt
+    const k = Math.min(1, f.t / f.dur)
+    const s = f.size * (0.3 + 0.7 * Math.sin(k * Math.PI * 0.5)) * (1 - k * 0.4)
+    const t = Transform.getMutable(f.e)
+    t.position = v(f.pos.x, f.pos.y, f.pos.z)
+    t.scale = v(s, s, s)
+    if (k >= 1) {
+      setVisible(f.e, false)
+      flashPool.push(f.e)
+      flashes.splice(i, 1)
+    }
+  }
+  // popups
+  for (let i = popups.length - 1; i >= 0; i--) {
+    const p = popups[i]
+    p.t += dt
+    const k = Math.min(1, p.t / p.dur)
+    const t = Transform.getMutable(p.e)
+    t.position = v(p.pos.x, p.pos.y + k * 1.6, p.pos.z)
+    const s = k < 0.15 ? 0.6 + k * 3 : 1
+    t.scale = v(s, s, s)
+    if (k >= 1) {
+      setVisible(p.e, false)
+      popupPool.push(p.e)
+      popups.splice(i, 1)
+    }
+  }
+}

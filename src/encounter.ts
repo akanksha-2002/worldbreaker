@@ -1,0 +1,193 @@
+// Encounter flow: title → fight → victory / defeat → instant retry, plus scoring and sky.
+import { engine, SkyboxTime, TransitionMode } from '@dcl/sdk/ecs'
+import { movePlayerTo } from '~system/RestrictedActions'
+import { G, CFG, SPAWN, SPAWN_LOOK, banner, pip, resetStats } from './state'
+import { sfx, music } from './audio'
+import { bossBeginIntro, resetBoss, setBossCallbacks } from './boss'
+import { resetPlayer } from './player'
+import { clearCombat } from './combat'
+import { clearCorruption, worldPurifiedPct } from './corruption'
+import { resetDestructibles } from './destructibles'
+import { clearEffects } from './effects'
+import { setWorldMood, resetWorldMood } from './world'
+
+export const FIGHT_LIMIT = CFG.maxTime - 12 // leaves room for the victory sequence inside 5 minutes
+
+let victoryAt = 0
+let restoredAt = 0
+let victoryMusicPlayed = false
+let hintTimer = 0
+
+function sky(time: number, backward = false) {
+  SkyboxTime.createOrReplace(engine.RootEntity, {
+    fixedTime: time,
+    transitionMode: backward ? TransitionMode.TM_BACKWARD : TransitionMode.TM_FORWARD
+  })
+}
+
+export function initEncounter() {
+  sky(57600)
+  setBossCallbacks(onVictory, onRestore, onPhase)
+  music('title')
+}
+
+function onPhase(p: number) {
+  // phase transition recovery: restore one heart
+  if (G.hearts < CFG.maxHearts) {
+    G.hearts++
+    G.healFlash = 0.8
+    sfx('heal', 0.7)
+  }
+  if (p === 2) {
+    sky(63000)
+    setWorldMood(1)
+  }
+  if (p === 3) {
+    sky(68400)
+    setWorldMood(2)
+  }
+}
+
+export function startFight(isRetry: boolean) {
+  clearCombat()
+  clearEffects()
+  clearCorruption()
+  resetDestructibles()
+  resetWorldMood()
+  resetStats()
+  resetPlayer()
+  resetBoss()
+  G.time = 0
+  G.result = null
+  G.defeatReason = ''
+  G.hitsTaken = []
+  G.assist = 1
+  G.lastBossDamageAt = G.now
+  G.flashWhite = 0
+  G.mode = 'fight'
+  G.runs++
+  hintTimer = 0
+  victoryMusicPlayed = false
+  sky(57600, true)
+  if (isRetry) {
+    movePlayerTo({ newRelativePosition: SPAWN, cameraTarget: SPAWN_LOOK })
+  }
+  bossBeginIntro(isRetry)
+  music('phase1')
+  sfx('start')
+  banner('VORAX, THE WORLD DEVOURER', 'Break his armour · Reflect his attacks · Restore Auralis', 3.2)
+  pip("That's Vorax! Smash crystals and rocks (Titan, click), grab a fragment (E) and throw it at his armour (E)!", 3, 6)
+}
+
+function onVictory() {
+  G.mode = 'victory'
+  victoryAt = G.now
+  restoredAt = 0
+  G.result = null
+  pip('YOU DID IT, MOKI!', 4, 4)
+}
+
+function onRestore() {
+  restoredAt = G.now
+  clearCombat()
+  clearCorruption(true)
+  setWorldMood(3)
+  sky(43200, true)
+  sfx('victory')
+  banner('THE WORLD HAS BEEN SAVED', 'From destruction, life returns.', 5)
+}
+
+function defeat(reason: string) {
+  if (G.mode !== 'fight') return
+  G.mode = 'defeat'
+  G.defeatReason = reason
+  G.retryReadyAt = G.now + 1.2
+  music(null)
+  sfx('defeat')
+  clearCombat()
+  pip(reason === 'time' ? 'Vorax devoured the kingdom... Again! We can do this!' : "Ouch... Let's try again, Moki! You'll get him!", 4, 5)
+}
+
+function computeResult() {
+  const t = G.time
+  const s = G.stats
+  const purifiedPct = worldPurifiedPct()
+  const completion = 3000
+  const timeScore = Math.round(2500 * Math.max(0, Math.min(1, (FIGHT_LIMIT - t) / (FIGHT_LIMIT - 100))))
+  const health = Math.round((1500 * G.hearts) / CFG.maxHearts)
+  const counters = Math.min(1500, (s.perfect + s.discharges) * 250 + Math.min(s.absorbs, 6) * 50)
+  const restoration = Math.min(1000, s.purified * 60 + (s.corruptedTotal === 0 ? 400 : 0))
+  const used = (s.formsUsed.titan ? 1 : 0) + (s.formsUsed.volt ? 1 : 0) + (s.formsUsed.bloom ? 1 : 0)
+  const versatility = Math.round((500 * used) / 3)
+  const score = completion + timeScore + health + counters + restoration + versatility
+  let rank = 'C'
+  let title = 'Survivor of Auralis'
+  if (score >= 8500) {
+    rank = 'S'
+    title = 'Guardian of Auralis'
+  } else if (score >= 7000) {
+    rank = 'A'
+    title = 'The Worldbreaker'
+  } else if (score >= 5500) {
+    rank = 'B'
+    title = 'Stone Champion'
+  }
+  G.result = {
+    time: t,
+    hearts: G.hearts,
+    purifiedPct,
+    perfect: s.perfect,
+    score,
+    rank,
+    title,
+    breakdown: [
+      ['Completion', completion],
+      ['Time', timeScore],
+      ['Health', health],
+      ['Counters', counters],
+      ['Restoration', restoration],
+      ['Versatility', versatility]
+    ]
+  }
+  G.retryReadyAt = G.now + 1.5
+}
+
+export function encounterSystem(dt: number, pressedE: boolean) {
+  if (G.mode === 'title') {
+    if (pressedE) startFight(G.runs > 0)
+    return
+  }
+  if (G.mode === 'fight') {
+    G.time += dt
+    if (G.hearts <= 0) defeat('hearts')
+    else if (G.time >= FIGHT_LIMIT) defeat('time')
+    // adaptive assistance
+    G.hitsTaken = G.hitsTaken.filter((t) => G.now - t < 30)
+    const struggling = G.hitsTaken.length >= 3 || G.now - G.lastBossDamageAt > 35
+    G.assist = struggling ? 1.25 : 1
+    hintTimer -= dt
+    if (G.now - G.lastBossDamageAt > 25 && hintTimer <= 0) {
+      hintTimer = 14
+      if (G.phase === 1 && !G.coreExposed) pip('Hint: Titan form, click a crystal or rock next to you, press E on the fragment, aim at his chest plates, press E!', 2, 6)
+      else if (G.shieldUp) pip('Hint: when he opens his jaw, switch to Volt (F) and click just as the orange sphere reaches you!', 2, 6)
+      else pip('Hint: his glowing core is open — throw fragments or Seed Bombs at it with E!', 2, 5)
+    }
+    return
+  }
+  if (G.mode === 'victory') {
+    if (restoredAt > 0 && !victoryMusicPlayed && G.now - restoredAt > 1.2) {
+      victoryMusicPlayed = true
+      music('victory')
+    }
+    if (restoredAt > 0 && !G.result && G.now - restoredAt > 5) computeResult()
+    if (G.result && pressedE && G.now > G.retryReadyAt) startFight(true)
+    return
+  }
+  if (G.mode === 'defeat') {
+    if (pressedE && G.now > G.retryReadyAt) startFight(true)
+  }
+}
+
+export function victoryElapsed() {
+  return G.mode === 'victory' ? G.now - victoryAt : 0
+}

@@ -1,0 +1,297 @@
+// Breakable environment (rocks, crystals, pillars, shortcut walls, energy containers) and pickups.
+import { engine, Entity, Transform, MeshCollider } from '@dcl/sdk/ecs'
+import { Vector3 } from '@dcl/sdk/math'
+import { M, MatDef, spawn, setVisible, v, rand, hdist, groundHeight } from './util'
+import { G, addEnergy, CFG, pip } from './state'
+import { burst, flash, popup } from './effects'
+import { sfx } from './audio'
+import { spawnFragment } from './combat'
+import { Color4 } from '@dcl/sdk/math'
+
+export type DKind = 'rock' | 'crystal' | 'pillar' | 'wall' | 'container'
+
+type Destructible = {
+  kind: DKind
+  root: Entity
+  colliders: Entity[]
+  rubble: Entity
+  pos: Vector3
+  radius: number
+  maxHp: number
+  hp: number
+  broken: boolean
+  regrowAt: number
+  shake: number
+  parts: Entity[]
+  reward: 'energy' | 'heart'
+  baseY: number
+}
+
+const items: Destructible[] = []
+
+function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 'energy' | 'heart'; y?: number } = {}) {
+  const y = opts.y ?? groundHeight(x, z)
+  const root = spawn({ pos: v(x, y, z), euler: [0, opts.yaw ?? rand(0, 360), 0] })
+  const colliders: Entity[] = []
+  let radius = 1.2
+  let hp = 1
+  let rubbleM: MatDef = M.stoneDark
+  if (kind === 'rock') {
+    colliders.push(spawn({ shape: 'sphere', parent: root, pos: v(0, 0.6, 0), scale: v(2, 1.5, 1.7), m: M.rock, collider: true }))
+    spawn({ shape: 'sphere', parent: root, pos: v(0.1, 1.15, 0), scale: v(1.4, 0.5, 1.2), m: M.moss })
+    spawn({ shape: 'sphere', parent: root, pos: v(0.9, 0.35, 0.5), scale: v(0.9, 0.7, 0.8), m: M.rock })
+    radius = 1.2
+  } else if (kind === 'crystal') {
+    spawn({ shape: 'sphere', parent: root, pos: v(0, 0.15, 0), scale: v(1.8, 0.6, 1.8), m: M.stoneDark })
+    colliders.push(spawn({ shape: 'box', parent: root, pos: v(0, 1.2, 0), scale: v(0.7, 2.4, 0.7), euler: [8, 0, 6], m: M.crystalCyan, collider: true }))
+    spawn({ shape: 'box', parent: root, pos: v(0.55, 0.8, 0.2), scale: v(0.45, 1.5, 0.45), euler: [0, 20, -28], m: M.crystalPink })
+    spawn({ shape: 'box', parent: root, pos: v(-0.5, 0.7, -0.2), scale: v(0.4, 1.3, 0.4), euler: [20, 0, 25], m: M.crystalCyan })
+    radius = 1
+    rubbleM = M.crystalCyan
+  } else if (kind === 'pillar') {
+    colliders.push(spawn({ shape: 'cyl', parent: root, pos: v(0, 2.5, 0), scale: v(1.5, 5, 1.5), m: M.ruin, collider: true }))
+    spawn({ shape: 'box', parent: root, pos: v(0, 5.2, 0), scale: v(2, 0.5, 2), m: M.ruinDark })
+    spawn({ shape: 'box', parent: root, pos: v(0, 0.25, 0), scale: v(2, 0.5, 2), m: M.ruinDark })
+    spawn({ shape: 'box', parent: root, pos: v(0, 3.4, 0.76), scale: v(0.5, 0.5, 0.05), m: M.goldGlow })
+    radius = 1.1
+    hp = 2
+    rubbleM = M.ruinDark
+  } else if (kind === 'wall') {
+    colliders.push(spawn({ shape: 'box', parent: root, pos: v(0, 1.5, 0), scale: v(3.2, 3, 1), m: M.ruin, collider: true }))
+    spawn({ shape: 'box', parent: root, pos: v(0, 1.6, 0.52), scale: v(2.2, 0.12, 0.05), euler: [0, 0, 18], m: M.goldGlow })
+    spawn({ shape: 'box', parent: root, pos: v(0.3, 1.0, 0.52), scale: v(1.2, 0.1, 0.05), euler: [0, 0, -30], m: M.goldGlow })
+    spawn({ shape: 'box', parent: root, pos: v(0, 1.6, -0.52), scale: v(2.2, 0.12, 0.05), euler: [0, 0, -18], m: M.goldGlow })
+    radius = 1.8
+    hp = 2
+    rubbleM = M.ruinDark
+  } else {
+    colliders.push(spawn({ shape: 'box', parent: root, pos: v(0, 0.6, 0), scale: v(1.2, 1.2, 1.2), m: M.gold, collider: true }))
+    spawn({ shape: 'sphere', parent: root, pos: v(0, 0.6, 0), scale: 0.9, m: opts.reward === 'heart' ? M.heartfruit : M.crystalCyan })
+    spawn({ shape: 'box', parent: root, pos: v(0, 1.25, 0), scale: v(1.35, 0.15, 1.35), m: M.goldGlow })
+    radius = 0.9
+    rubbleM = M.gold
+  }
+  const rubble = spawn({ parent: root })
+  for (let i = 0; i < 4; i++) {
+    spawn({ shape: 'box', parent: rubble, pos: v(rand(-radius, radius), 0.15, rand(-radius, radius)), scale: v(rand(0.3, 0.7), rand(0.15, 0.35), rand(0.3, 0.6)), euler: [0, rand(0, 90), 0], m: rubbleM })
+  }
+  setVisible(rubble, false)
+  const parts: Entity[] = []
+  for (const [e, t] of engine.getEntitiesWith(Transform)) if (t.parent === root && e !== rubble) parts.push(e)
+  items.push({
+    parts,
+    kind,
+    root,
+    colliders,
+    rubble,
+    pos: v(x, y, z),
+    radius,
+    maxHp: hp,
+    hp,
+    broken: false,
+    regrowAt: 0,
+    shake: 0,
+    reward: opts.reward ?? 'energy',
+    baseY: y
+  })
+}
+
+export function buildDestructibles() {
+  // Crystal Grove
+  for (const [x, z] of [
+    [11, 38],
+    [14.5, 33.5],
+    [20, 45],
+    [8.5, 54.5],
+    [18, 53],
+    [23.5, 37],
+    [12.5, 15]
+  ])
+    make('crystal', x, z)
+  // centre + highlands
+  for (const [x, z] of [
+    [27, 31],
+    [38.5, 41],
+    [34, 27]
+  ])
+    make('crystal', x, z)
+  for (const [x, z] of [
+    [28, 24],
+    [37, 25],
+    [29, 44.5],
+    [40.5, 34.5],
+    [23.5, 28.5],
+    [44, 25],
+    [16, 26.5],
+    [52, 26],
+    [33, 49]
+  ])
+    make('rock', x, z)
+  // Forgotten Ruins
+  for (const [x, z] of [
+    [43, 47.5],
+    [55.5, 50.5],
+    [40.5, 38],
+    [57, 29.5],
+    [38, 49]
+  ])
+    make('pillar', x, z)
+  make('wall', 45, 39, { yaw: 90 })
+  make('wall', 50, 34, { yaw: 0 })
+  // Energy containers
+  make('container', 50, 40, { reward: 'heart', yaw: 0 })
+  make('container', 10, 12, { reward: 'energy', yaw: 0 })
+  make('container', 6.5, 40, { reward: 'heart', yaw: 0 })
+  make('container', 54, 12, { reward: 'energy', yaw: 0 })
+}
+
+function breakIt(d: Destructible, byBoss = false) {
+  d.broken = true
+  d.hp = 0
+  for (const c of d.colliders) MeshCollider.deleteFrom(c)
+  // hide everything under root except rubble: hide root's visual children by moving them into rubble state
+  setChildrenVisible(d, false)
+  setVisible(d.rubble, true)
+  const center = v(d.pos.x, d.pos.y + 1, d.pos.z)
+  const m = d.kind === 'crystal' ? M.crystalCyan : d.kind === 'container' ? M.gold : d.kind === 'rock' ? M.rock : M.ruin
+  burst(center, d.kind === 'wall' || d.kind === 'pillar' ? 12 : 8, m, 6, 0.4, 7)
+  flash(center, 2.2, d.kind === 'crystal' ? M.crystalCyan : M.white, 0.25)
+  sfx(d.kind === 'crystal' ? 'shatter' : 'smash')
+  // rewards
+  const frags = d.kind === 'pillar' || d.kind === 'wall' ? 2 : d.kind === 'container' ? 0 : 1
+  for (let i = 0; i < frags; i++) {
+    const a = rand(0, Math.PI * 2)
+    spawnFragment(d.kind === 'crystal' ? 'crystal' : 'rock', v(d.pos.x + Math.cos(a) * (d.radius + 0.8), 0, d.pos.z + Math.sin(a) * (d.radius + 0.8)), true)
+  }
+  if (d.kind === 'crystal') spawnPickup('shard', v(d.pos.x + rand(-1, 1), 0, d.pos.z + rand(-1, 1)))
+  if (d.kind === 'container') spawnPickup(d.reward === 'heart' ? 'heart' : 'shard', v(d.pos.x, 0, d.pos.z), d.reward === 'energy' ? 3 : 1)
+  if (d.kind === 'wall' && !byBoss) pip('A hidden path! Shortcuts let you slip away from him.', 1, 3)
+  if (d.kind === 'rock' && Math.random() < 0.2) spawnPickup('shard', v(d.pos.x, 0, d.pos.z))
+  d.regrowAt = d.kind === 'rock' || d.kind === 'crystal' ? G.now + 22 : 0
+}
+
+// visibility of everything under root (root itself is an empty transform)
+function setChildrenVisible(d: Destructible, visible: boolean) {
+  for (const e of d.parts) setVisible(e, visible)
+}
+
+function restore(d: Destructible) {
+  d.broken = false
+  d.hp = d.maxHp
+  setChildrenVisible(d, true)
+  setVisible(d.rubble, false)
+  for (const c of d.colliders) {
+    if (d.kind === 'pillar') MeshCollider.setCylinder(c)
+    else if (d.kind === 'rock') MeshCollider.setSphere(c)
+    else MeshCollider.setBox(c)
+  }
+}
+
+/** Titan smash: hit the nearest intact object within reach. Returns true if something was hit. */
+export function smashAt(p: Vector3, reach = 2.6): boolean {
+  let best: Destructible | null = null
+  let bestD = 1e9
+  for (const d of items) {
+    if (d.broken) continue
+    if (Math.abs(p.y - d.baseY) > 2.5) continue
+    const dist = hdist(p, d.pos) - d.radius
+    if (dist < reach && dist < bestD) {
+      best = d
+      bestD = dist
+    }
+  }
+  if (!best) return false
+  best.hp -= 1
+  best.shake = 0.35
+  G.stats.smashes++
+  if (best.hp <= 0) breakIt(best)
+  else {
+    sfx('smash', 0.8, 1.2)
+    burst(v(best.pos.x, best.pos.y + 1.5, best.pos.z), 5, M.ruinDark, 4, 0.3, 5)
+    popup(v(best.pos.x, best.pos.y + 3, best.pos.z), 'CRACK!', Color4.fromHexString('#FFC070'), 3)
+  }
+  return true
+}
+
+/** Vorax charging through objects destroys them. */
+export function crushAround(p: Vector3, r: number) {
+  for (const d of items) {
+    if (!d.broken && hdist(p, d.pos) < r + d.radius) breakIt(d, true)
+  }
+}
+
+export function resetDestructibles() {
+  for (const d of items) if (d.broken || d.hp !== d.maxHp) restore(d)
+  for (const pk of pickups) engine.removeEntity(pk.e)
+  pickups.length = 0
+}
+
+// ---------------------------------------------------------------- pickups (Genesis Shards & Heartfruit)
+
+type Pickup = { e: Entity; kind: 'shard' | 'heart'; pos: Vector3; t: number; life: number }
+const pickups: Pickup[] = []
+
+export function spawnPickup(kind: 'shard' | 'heart', at: Vector3, count = 1) {
+  for (let i = 0; i < count; i++) {
+    const x = at.x + (count > 1 ? rand(-1.2, 1.2) : 0)
+    const z = at.z + (count > 1 ? rand(-1.2, 1.2) : 0)
+    const y = groundHeight(x, z) + 0.8
+    const e =
+      kind === 'shard'
+        ? spawn({ shape: 'box', pos: v(x, y, z), scale: v(0.35, 0.6, 0.35), euler: [45, 0, 45], m: M.crystalGold })
+        : spawn({ shape: 'sphere', pos: v(x, y, z), scale: 0.6, m: M.heartfruit })
+    pickups.push({ e, kind, pos: v(x, y, z), t: rand(0, 6), life: 30 })
+  }
+}
+
+export function destructiblesSystem(dt: number) {
+  const pt = Transform.getOrNull(engine.PlayerEntity)
+  for (const d of items) {
+    if (d.shake > 0) {
+      d.shake -= dt
+      const t = Transform.getMutable(d.root)
+      const k = Math.max(0, d.shake)
+      t.position = v(d.pos.x + Math.sin(G.now * 80) * 0.12 * k * 3, d.pos.y, d.pos.z)
+    }
+    if (d.broken && d.regrowAt > 0 && G.now > d.regrowAt) {
+      // don't regrow on top of the player
+      if (!pt || hdist(pt.position, d.pos) > d.radius + 1.5) {
+        restore(d)
+        flash(v(d.pos.x, d.pos.y + 1, d.pos.z), 1.5, M.bloomRing, 0.4)
+      }
+    }
+  }
+  for (let i = pickups.length - 1; i >= 0; i--) {
+    const p = pickups[i]
+    p.t += dt
+    p.life -= dt
+    const tr = Transform.getMutable(p.e)
+    tr.position = v(p.pos.x, p.pos.y + Math.sin(p.t * 3) * 0.15, p.pos.z)
+    tr.rotation = { x: 0, y: Math.sin(p.t), z: 0, w: Math.cos(p.t) }
+    let taken = false
+    if (pt && G.mode === 'fight') {
+      const dx = pt.position.x - p.pos.x
+      const dz = pt.position.z - p.pos.z
+      const dy = pt.position.y + 1 - p.pos.y
+      if (dx * dx + dz * dz < 2.6 && Math.abs(dy) < 2) {
+        taken = true
+        if (p.kind === 'shard') {
+          addEnergy(10)
+          sfx('shard')
+          popup(v(p.pos.x, p.pos.y + 1, p.pos.z), '+10 ENERGY', Color4.fromHexString('#FFE066'), 2.5)
+        } else {
+          if (G.hearts < CFG.maxHearts) {
+            G.hearts++
+            G.healFlash = 0.6
+          }
+          sfx('heal')
+          popup(v(p.pos.x, p.pos.y + 1, p.pos.z), '+1 HEART', Color4.fromHexString('#FF6F9A'), 2.5)
+        }
+      }
+    }
+    if (taken || p.life <= 0) {
+      engine.removeEntity(p.e)
+      pickups.splice(i, 1)
+    }
+  }
+}
