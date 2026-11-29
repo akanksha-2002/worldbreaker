@@ -10,6 +10,7 @@ import { buildBoss, bossSystem } from './boss'
 import { buildPlayerVisuals, playerSystem, hurtPlayer } from './player'
 import { combatSystem } from './combat'
 import { effectsSystem } from './effects'
+import { hazardsSystem } from './hazards'
 import { initEncounter, encounterSystem } from './encounter'
 import { setupUi } from './ui'
 
@@ -41,6 +42,7 @@ export function main() {
     corruptionSystem(dt, (reason) => hurtPlayer(reason))
     destructiblesSystem(dt)
     effectsSystem(dt)
+    hazardsSystem(dt)
     worldSystem(dt)
   })
 }

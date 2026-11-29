@@ -1,9 +1,10 @@
 // Fragments, throwing, Vorax's projectiles and Volt reflection.
 import { engine, Entity, Transform } from '@dcl/sdk/ecs'
 import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
-import { M, MatDef, applyMat, spawn, setVisible, v, rand, groundHeight, hdist, clampToArena } from './util'
+import { M, MatDef, applyMat, spawn, setVisible, v, rand, groundHeight, hdist, clampToArena, ARENA } from './util'
+import { model } from './assets'
 import { G, CFG, FragKind, addEnergy, pip } from './state'
-import { burst, flash, popup, shockRing } from './effects'
+import { burst, flash, popup, shockRing, disc } from './effects'
 import { sfx } from './audio'
 import { bossTargets, bossTakeHit, BossTarget, HitKind } from './boss'
 import { hurtPlayer, voltFieldAge, voltFieldActive, markFormUsed } from './player'
@@ -307,6 +308,9 @@ type BProj = {
   life: number
   radius: number
   trail: Trail
+  rolling: boolean
+  roll: number
+  lastScorch: number
 }
 const bprojs: BProj[] = []
 let onUltimateMissed: (() => void) | null = null
@@ -315,29 +319,44 @@ export function setUltimateMissHandler(fn: () => void) {
   onUltimateMissed = fn
 }
 
-/** A layered energy orb: hot core + translucent shell + orbiting crystal shards + trail. */
+/**
+ * 'big' = Devourer's Cannon: a large energy ball that drops from his jaw and ROLLS along the
+ * floor after the player, scorching a trail (reflect it with Volt). 'ultimate' = the
+ * Extinction Pulse sphere, which flies.
+ * Both are layered: hot core (or the energyBall model) + shell + orbiting shards + trail.
+ */
 export function fireBossProjectile(kind: BKind, from: Vector3) {
-  const radius = kind === 'big' ? 1.2 : 2.6
+  const radius = kind === 'big' ? 1.4 : 2.6
   const root = spawn({ pos: from })
-  const core = spawn({ shape: 'sphere', parent: root, scale: radius * 1.4, m: kind === 'big' ? M.projBig : M.projUltimate })
+  const parts: Entity[] = []
+  const holder = spawn({ parent: root, scale: radius * 2 })
+  const ballModel = model('energyBall', holder)
+  if (ballModel) parts.push(ballModel, holder)
+  else {
+    engine.removeEntity(holder)
+    parts.push(spawn({ shape: 'sphere', parent: root, scale: radius * 1.4, m: kind === 'big' ? M.projBig : M.projUltimate }))
+  }
   const shell = spawn({ shape: 'sphere', parent: root, scale: radius * 2.2, m: kind === 'big' ? M.shellOrange : M.shellViolet })
   const shards: Entity[] = []
   for (let i = 0; i < 4; i++) shards.push(spawn({ shape: 'box', parent: root, scale: v(0.25 * radius, 0.6 * radius, 0.25 * radius), m: kind === 'big' ? M.crystalGold : M.vHornHot }))
   const chest = playerChest()
-  const dir = Vector3.normalize(Vector3.subtract(chest, from))
-  const speed = kind === 'big' ? 10 : 8.5
+  const dir = kind === 'big' ? Vector3.normalize(v(chest.x - from.x, 0, chest.z - from.z)) : Vector3.normalize(Vector3.subtract(chest, from))
+  const speed = kind === 'big' ? 11 : 8.5
   bprojs.push({
+    rolling: kind === 'big',
+    roll: 0,
+    lastScorch: 0,
     root,
-    parts: [core],
+    parts,
     shell,
     shards,
     kind,
     pos: v(from.x, from.y, from.z),
     vel: Vector3.scale(dir, speed),
     speed,
-    homingDist: kind === 'big' ? 7 : 9,
-    turn: kind === 'big' ? 2.2 : 1.8,
-    life: kind === 'ultimate' ? 9 : 6,
+    homingDist: kind === 'big' ? 6 : 9,
+    turn: kind === 'big' ? 1.7 : 1.8,
+    life: kind === 'ultimate' ? 9 : 7,
     radius,
     trail: makeTrail(from, 7, radius * 1.3, kind === 'big' ? M.trailOrange : M.trailViolet)
   })
@@ -381,16 +400,57 @@ function updateBossProjectiles(dt: number) {
   for (let i = bprojs.length - 1; i >= 0; i--) {
     const b = bprojs[i]
     b.life -= dt
-    const toP = Vector3.subtract(chest, b.pos)
-    const dist = Vector3.length(toP)
-    if (dist > b.homingDist) {
-      const want = Vector3.scale(Vector3.normalize(toP), b.speed)
-      b.vel = Vector3.lerp(b.vel, want, Math.min(1, dt * b.turn))
-      b.vel = Vector3.scale(Vector3.normalize(b.vel), b.speed)
-    }
     const prev = v(b.pos.x, b.pos.y, b.pos.z)
-    b.pos = Vector3.add(b.pos, Vector3.scale(b.vel, dt))
-    Transform.getMutable(b.root).position = v(b.pos.x, b.pos.y, b.pos.z)
+    if (b.rolling) {
+      const g = groundHeight(b.pos.x, b.pos.z) + b.radius
+      const toP = v(chest.x - b.pos.x, 0, chest.z - b.pos.z)
+      const dist = Vector3.length(toP)
+      let hx = b.vel.x
+      let hz = b.vel.z
+      if (dist > b.homingDist && dist > 0.01) {
+        hx += ((toP.x / dist) * b.speed - hx) * Math.min(1, dt * b.turn)
+        hz += ((toP.z / dist) * b.speed - hz) * Math.min(1, dt * b.turn)
+      }
+      const hl = Math.hypot(hx, hz) || 1
+      hx = (hx / hl) * b.speed
+      hz = (hz / hl) * b.speed
+      let vy = b.vel.y
+      let y = b.pos.y
+      if (y > g + 0.05) {
+        vy -= 28 * dt
+        y += vy * dt
+        if (y <= g) {
+          y = g
+          vy = 0
+          sfx('stomp', 0.8, 0.8)
+          shockRing(v(b.pos.x, g - b.radius, b.pos.z), 0.5, 3.5, 0.35, M.trailOrange, 0.3, 0.5)
+          burst(v(b.pos.x, g - b.radius + 0.2, b.pos.z), 6, M.projBig, 4, 0.25, 4, 0.7)
+        }
+      } else {
+        y = g
+        vy = 0
+      }
+      b.vel = v(hx, vy, hz)
+      b.pos = v(b.pos.x + hx * dt, y, b.pos.z + hz * dt)
+      b.roll += ((b.speed * dt) / b.radius) * (180 / Math.PI)
+      const tr = Transform.getMutable(b.root)
+      tr.position = v(b.pos.x, b.pos.y, b.pos.z)
+      tr.rotation = Quaternion.fromEulerDegrees(b.roll, (Math.atan2(hx, hz) * 180) / Math.PI, 0)
+      if (y <= g + 0.05 && G.now - b.lastScorch > 0.12) {
+        b.lastScorch = G.now
+        disc(v(b.pos.x, g - b.radius, b.pos.z), b.radius * 0.6, b.radius * 1.1, 0.9, M.trailOrange, 0.05)
+      }
+    } else {
+      const toP = Vector3.subtract(chest, b.pos)
+      const dist = Vector3.length(toP)
+      if (dist > b.homingDist) {
+        const want = Vector3.scale(Vector3.normalize(toP), b.speed)
+        b.vel = Vector3.lerp(b.vel, want, Math.min(1, dt * b.turn))
+        b.vel = Vector3.scale(Vector3.normalize(b.vel), b.speed)
+      }
+      b.pos = Vector3.add(b.pos, Vector3.scale(b.vel, dt))
+      Transform.getMutable(b.root).position = v(b.pos.x, b.pos.y, b.pos.z)
+    }
     const ps = b.radius * 2.2 * (1 + Math.sin(G.now * 22) * 0.1)
     Transform.getMutable(b.shell).scale = v(ps, ps, ps)
     for (let k = 0; k < b.shards.length; k++) {
@@ -445,7 +505,8 @@ function updateBossProjectiles(dt: number) {
     }
     if (!resolved) {
       const g = groundHeight(b.pos.x, b.pos.z)
-      if (b.pos.y < g + b.radius * 0.5 || b.life <= 0) {
+      const outOfArena = b.pos.x < ARENA.minX || b.pos.x > ARENA.maxX || b.pos.z < ARENA.minZ || b.pos.z > ARENA.maxZ
+      if ((!b.rolling && b.pos.y < g + b.radius * 0.5) || b.life <= 0 || outOfArena) {
         if (b.kind === 'ultimate') explodeUltimate(v(b.pos.x, g + 1, b.pos.z))
         else {
           burst(v(b.pos.x, g + 0.3, b.pos.z), 8, M.projBig, 5, 0.3, 5)

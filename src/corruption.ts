@@ -5,9 +5,10 @@ import { M, applyMat, spawn, setVisible, v, groundHeight, rand, ARENA } from './
 import { G, CFG, addEnergy, SPAWN } from './state'
 import { popup, flyInto } from './effects'
 import { inRiver } from './world'
+import { hasModel, model } from './assets'
 
 type CellState = 'healthy' | 'warning' | 'corrupted' | 'restored'
-type Cell = { e: Entity; x: number; z: number; y: number; state: CellState; t: number; ix: number; iz: number }
+type Cell = { e: Entity; lava: Entity | null; d: number; x: number; z: number; y: number; state: CellState; t: number; ix: number; iz: number }
 
 const SIZE = 5
 const ORIGIN_X = ARENA.minX
@@ -45,9 +46,20 @@ export function buildCorruption() {
         grid[ix].push(null)
         continue
       }
-      const e = spawn({ shape: 'box', pos: v(x, h + 0.04, z), scale: v(SIZE - 0.15, 0.06, SIZE - 0.15), m: M.corrupt })
+      // round, slightly irregular molten pools that overlap into organic shapes
+      const pd = SIZE * rand(1.12, 1.32)
+      const jx = x + rand(-0.4, 0.4)
+      const jz = z + rand(-0.4, 0.4)
+      const e = spawn({ shape: 'cyl', pos: v(jx, h + 0.04 + rand(0, 0.01), jz), scale: v(pd, 0.06, pd * rand(0.8, 1)), euler: [0, rand(0, 180), 0], m: M.molten })
       setVisible(e, false)
-      const c: Cell = { e, x, z, y: h, state: 'healthy', t: 0, ix, iz }
+      let lava: Entity | null = null
+      if (hasModel('moltenPuddle')) {
+        const holder = spawn({ pos: v(jx, h + 0.02, jz), scale: v(pd, 1, pd), euler: [0, rand(0, 360), 0] })
+        model('moltenPuddle', holder)
+        setVisible(holder, false)
+        lava = holder
+      }
+      const c: Cell = { e, lava, d: pd, x, z, y: h, state: 'healthy', t: 0, ix, iz }
       grid[ix].push(c)
       cells.push(c)
     }
@@ -57,14 +69,15 @@ export function buildCorruption() {
 function setState(c: Cell, s: CellState, t = 0) {
   c.state = s
   c.t = t
-  if (s === 'healthy') {
+  if (c.lava) setVisible(c.lava, s === 'corrupted')
+  if (s === 'healthy' || (s === 'corrupted' && c.lava)) {
     setVisible(c.e, false)
     return
   }
   setVisible(c.e, true)
-  applyMat(c.e, s === 'warning' ? M.corruptWarn : s === 'corrupted' ? M.corrupt : M.restored)
+  applyMat(c.e, s === 'warning' ? M.moltenWarn : s === 'corrupted' ? M.molten : M.jadeGlow)
   const tr = Transform.getMutable(c.e)
-  tr.scale = v(SIZE - 0.15, s === 'corrupted' ? 0.1 : 0.06, SIZE - 0.15)
+  tr.scale = v(c.d, s === 'corrupted' ? 0.1 : 0.06, tr.scale.z)
 }
 
 function corruptedCount() {
@@ -138,7 +151,7 @@ export function absorbAll(target: () => Vector3) {
   let k = 0
   for (const c of cells) {
     if (c.state === 'corrupted' || c.state === 'warning') {
-      if (k++ < 14) flyInto(v(c.x, c.y + 0.3, c.z), target, M.corrupt, 1.2 + Math.random() * 0.6, 0.6)
+      if (k++ < 14) flyInto(v(c.x, c.y + 0.3, c.z), target, M.molten, 1.2 + Math.random() * 0.6, 0.6)
       setState(c, 'healthy')
     }
   }
@@ -169,6 +182,8 @@ export function corruptionSystem(dt: number, onHurt: (reason: string) => void) {
         setState(c, 'corrupted')
         G.stats.corruptedTotal++
       }
+    } else if (c.state === 'corrupted' && !c.lava) {
+      Transform.getMutable(c.e).scale.y = 0.09 + Math.sin(G.now * 3 + c.x * 0.7 + c.z) * 0.03
     } else if (c.state === 'restored') {
       c.t -= dt
       if (c.t <= 0) setState(c, 'healthy')

@@ -17,7 +17,19 @@ Use this when generating models (Meshy, Aholo, Blender…). Every model plugs in
 
 The whole scene can hold about **360k triangles**. Raw Meshy/Aholo exports are often 50k–300k triangles each, so **decimate in Blender** before exporting (Decimate modifier → ratio until you reach the budget below).
 
-## The models
+## The models you're supplying first
+
+The game already uses these five. Each is authored at **1 m**, and the game scales it to the size needed.
+
+| Slot | What | Author it as | Triangles | Notes |
+| --- | --- | --- | --- | --- |
+| `battlefield` | The whole jade-tiled arena floor, with its fence and monumental pillars | **84 × 84 m** play floor; the fence on its edge; pillars just outside. Origin at the **centre of the floor**, floor at y = 0. | ≤ 120k | Must stay flat. The game keeps its own invisible floor and boundary walls. Everything must fit inside **96 × 96 m**. |
+| `moltenWall` | A molten wall segment rising from the floor | **1 × 1 × 1 m** block (length along **X**, height **Y**), origin at the **bottom centre** | ≤ 1.5k | Stretched to about 4.5 m long and 2.8 m tall. Bright emissive lava with a darker crust. |
+| `moltenPuddle` | A pool of molten corruption | **1 m diameter** flat disc, origin at the centre, on the floor | ≤ 800 | Scaled to about 5–6 m. Make the edges irregular, since pools overlap each other. |
+| `crystalSpike` | A crystal spike erupting from the floor | **1 m tall**, about 0.5 m wide, origin at the **base** | ≤ 800 | Scaled to about 2–3 m. Cyan/pink emissive. |
+| `energyBall` | Vorax's rolling energy ball | **1 m diameter** sphere, origin at the centre | ≤ 1.5k | Scaled to about 2.8 m and **rolls**, so give it a visible surface pattern. |
+
+## Other model slots
 
 ### Characters
 

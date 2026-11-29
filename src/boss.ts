@@ -3,7 +3,8 @@ import { engine, Entity, Transform } from '@dcl/sdk/ecs'
 import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { M, MatDef, applyMat, spawn, setVisible, v, rand, pick, hdist, smooth, angleDiff, yawTo, forwardFromYaw, clamp, groundHeight, P, K } from './util'
 import { G, CFG, banner, pip, isAirborne } from './state'
-import { burst, flash, flyInto, popup, shockRing, spikeRing, crater, disc } from './effects'
+import { burst, flash, flyInto, popup, shockRing, crater, disc } from './effects'
+import { moltenWallLine, crystalEruption, clearHazards } from './hazards'
 import { sfx, music } from './audio'
 import { fireBossProjectile, spawnFragment, setUltimateMissHandler, clearBossProjectiles, hasLiveUltimate } from './combat'
 import { hurtPlayer, markFormUsed } from './player'
@@ -38,8 +39,8 @@ const WAYPOINTS = [P(32, 42), P(22, 36), P(42, 36), P(32, 31), P(23, 27), P(41, 
 const INTRO_POS = P(32, 47)
 const PILLAR_POS = P(37, 51.5)
 /** Vorax's size. Phase II grows him further. Gameplay radii below all scale with it. */
-const BASE_SCALE = 1.2
-const PHASE2_SCALE = 1.5
+const BASE_SCALE = 1.6
+const PHASE2_SCALE = 2
 const PIVOT = v(0, 4.2, -2.2)
 const LANE = { minX: 13 * K, maxX: 51 * K, minZ: 24 * K, maxZ: 50 * K }
 
@@ -422,6 +423,35 @@ export function bossSmash(playerPos: Vector3): boolean {
   return true
 }
 
+/** An expanding ring that hurts a grounded player it passes through (jump to clear it). */
+function hazardRing(at: Vector3, r1: number, dur: number, m: MatDef, height: number, thick: number, delay = 0) {
+  const fire = () => {
+    let done = false
+    shockRing(at, 1, r1, dur, m, thick, height, (r) => {
+      if (done) return
+      const pt = Transform.getOrNull(engine.PlayerEntity)
+      if (!pt) return
+      const p = pt.position
+      if (Math.abs(hdist(p, at) - r) < 1.0 && !isAirborne() && p.y < groundHeight(p.x, p.z) + height * 0.8) {
+        done = true
+        hurtPlayer('wave', at)
+      }
+    })
+  }
+  if (delay <= 0) fire()
+  else delayed.push({ t: delay, fn: fire })
+}
+const delayed: { t: number; fn: () => void }[] = []
+function updateDelayed(dt: number) {
+  for (let i = delayed.length - 1; i >= 0; i--) {
+    delayed[i].t -= dt
+    if (delayed[i].t <= 0) {
+      const d = delayed.splice(i, 1)[0]
+      d.fn()
+    }
+  }
+}
+
 // ---------------------------------------------------------------- scheduler
 
 function chooseAttack(): Attack {
@@ -526,13 +556,29 @@ function actAttack(a: Attack) {
       B.headPitchTarget = 24
       B.jawTarget = 0
       break
-    case 'charge':
+    case 'charge': {
       hideLane()
       sfx('charge')
       sfx('roar', 0.7, 1.3)
       B.pitchTarget = 10
       setClip('charge')
+      if (G.phase === 2) {
+        // molten walls erupt along both flanks of his path, with gaps you can slip through
+        const f = B.charge.from
+        const t = B.charge.to
+        const len = hdist(f, t)
+        if (len > 6) {
+          const nx = -(t.z - f.z) / len
+          const nz = (t.x - f.x) / len
+          const off = 3.6 * B.scale
+          for (const side of [-1, 1]) {
+            moltenWallLine(v(f.x + nx * off * side, 0, f.z + nz * off * side), v(t.x + nx * off * side, 0, t.z + nz * off * side), { seg: 4.5, gap: 3, height: 2.8, warn: 0.9, life: 5 })
+          }
+          sfx('breath', 0.6, 1.4)
+        }
+      }
       break
+    }
     case 'breath': {
       B.headPitchTarget = 14
       const dir = Vector3.normalize(v(pp.x - B.pos.x, 0, pp.z - B.pos.z))
@@ -547,6 +593,8 @@ function actAttack(a: Attack) {
       B.jawTarget = 10
       B.recoil = 0.8
       B.sinceCannon = 0
+      // below half health he spits a second rolling ball
+      if (G.bossHp <= 55) delayed.push({ t: 0.8, fn: () => bossVisible() && B.state === 'attack' && fireBossProjectile('big', mouthPos()) })
       break
   }
 }
@@ -645,26 +693,12 @@ function updateAttack(dt: number) {
         burst(v(at.x, at.y + 0.3, at.z), 8, M.dust, 7, 0.6, 3, 1)
         flash(v(at.x, at.y + 0.5, at.z), 6, M.shock, 0.3)
         crater(at, 2.2 * B.scale, 4.5)
-        spikeRing(at, 1.7 * B.scale, 9, M.stoneDark, 1.2 * B.scale)
         if (pt && hdist(pp, at) < 5 * B.scale && !isAirborne()) hurtPlayer('slam', at)
-        let ringDone = false
-        let nextSpike = 5
-        shockRing(at, 1, 16 * B.scale, 1.3, M.shock, 0.6, 1, (r) => {
-          if (r > nextSpike) {
-            spikeRing(at, r, Math.min(26, Math.floor(r * 1.2)), M.rock, 1.3)
-            nextSpike += 5
-          }
-          if (ringDone || !pt) return
-          const p = Transform.get(engine.PlayerEntity).position
-          if (Math.abs(hdist(p, at) - r) < 1.0 && !isAirborne() && p.y < groundHeight(p.x, p.z) + 0.8) {
-            ringDone = true
-            hurtPlayer('shockwave', at)
-          }
-        })
-        for (let i = 0; i < 2; i++) {
-          const ang = rand(0, Math.PI * 2)
-          spawnFragment(Math.random() < 0.5 ? 'rock' : 'crystal', v(at.x + Math.cos(ang) * rand(4, 7), 0, at.z + Math.sin(ang) * rand(4, 7)), true)
-        }
+        // Phase I: a rock shockwave. Phase II: a MOLTEN wave that rolls outward. Jump over either.
+        hazardRing(at, 16 * B.scale, 1.3, G.phase === 2 ? M.moltenWave : M.shock, G.phase === 2 ? 1.1 : 0.9, G.phase === 2 ? 0.9 : 0.6)
+        if (G.phase === 2) hazardRing(at, 12 * B.scale, 1.6, M.moltenWave, 0.8, 0.7, 0.35)
+        // Crystal eruption: spikes burst out around the crater and shatter into throwable crystals
+        crystalEruption(at, 8, 3.2 * B.scale, { warn: 0.25, height: 2.6, drops: 3 })
         if (G.phase === 2) corruptArea(at, 4, 1.8)
         crushAround(at, 3)
       }
@@ -695,7 +729,7 @@ function updateAttack(dt: number) {
         const fp = frontPoint(6)
         burst(fp, 12, M.rock, 8, 0.45, 7)
         shockRing(v(fp.x, 0, fp.z), 0.5, 5, 0.4, M.dust, 0.4, 0.6)
-        spikeRing(v(fp.x, 0, fp.z), 1.8, 6, M.rock, 1.3)
+        crystalEruption(v(fp.x, 0, fp.z), 5, 2.4 * B.scale, { warn: 0.15, height: 2, drops: 1 })
         spawnFragment('rock', frontPoint(7.5), true)
         recoverAttack(a)
       }
@@ -818,7 +852,7 @@ function updateTransition(dt: number) {
     for (const h of R.hornParts) applyMat(h, M.vHornHot)
     flash(core(), 12, M.vCrack, 0.6)
     shockRing(v(B.pos.x, 0, B.pos.z), 2, 24, 1.1, M.trailViolet, 0.7, 1.2)
-    spikeRing(v(B.pos.x, 0, B.pos.z), 10, 16, M.vHorn, 2.8)
+    crystalEruption(v(B.pos.x, 0, B.pos.z), 12, 7 * B.scale, { warn: 0.3, height: 3, drops: 2 })
     music('phase2')
   }
   if (B.t > 3.8) {
@@ -839,7 +873,9 @@ function updateTransition(dt: number) {
 
 // ---------------------------------------------------------------- Extinction Pulse
 
+let waveCount = 0
 function startPulse() {
+  waveCount = 0
   clearBossProjectiles()
   hideTelegraph()
   hideLane()
@@ -881,6 +917,17 @@ function updatePulse(dt: number) {
       flyInto(v(B.pos.x + Math.cos(a) * r, rand(0.5, 3), B.pos.z + Math.sin(a) * r), () => mouthPos(), Math.random() < 0.5 ? M.crystalPink : M.crystalCyan, 1.1, 0.4)
     }
     if (Math.random() < dt * 2) disc(v(B.pos.x, 0, B.pos.z), 2, 20, 0.8, M.trailViolet, 0.1)
+    // two molten waves roll out while he charges — jump them, then get ready to parry
+    if (B.stage === 1 && B.t > 1.1 && !B.ultimateLaunched && waveCount === 0) {
+      waveCount = 1
+      hazardRing(v(B.pos.x, 0, B.pos.z), 40, 2.2, M.moltenWave, 1, 0.9)
+      sfx('slam', 0.7, 0.8)
+    }
+    if (B.stage === 1 && B.t > 2.5 && waveCount === 1) {
+      waveCount = 2
+      hazardRing(v(B.pos.x, 0, B.pos.z), 40, 2.2, M.moltenWave, 1, 0.9)
+      sfx('slam', 0.7, 0.8)
+    }
     if (B.t >= 4) {
       B.stage = 2
       B.ultimateLaunched = true
@@ -927,6 +974,8 @@ function updateExhausted(dt: number) {
 function startDying() {
   if (B.state === 'dying' || B.state === 'gone') return
   clearBossProjectiles()
+  clearHazards()
+  delayed.length = 0
   hideTelegraph()
   hideLane()
   hideCracks()
@@ -1001,6 +1050,7 @@ export function bossBeginIntro(skip: boolean) {
 }
 
 export function resetBoss() {
+  delayed.length = 0
   Object.assign(B, {
     state: 'hidden',
     pos: v(INTRO_POS.x, 0, INTRO_POS.z),
@@ -1094,7 +1144,7 @@ function updateIntro(dt: number) {
     B.shake = 1
     crushAround(PILLAR_POS, 1.5)
     shockRing(v(PILLAR_POS.x, 0, PILLAR_POS.z), 1, 8, 0.6, M.shock, 0.4, 0.6)
-    spikeRing(v(PILLAR_POS.x, 0, PILLAR_POS.z), 2.5, 7, M.ruinDark, 1.4)
+    crystalEruption(v(PILLAR_POS.x, 0, PILLAR_POS.z), 6, 3, { warn: 0.1, height: 2.2, drops: 1 })
   }
   if (B.t > 3.8) {
     B.pitchTarget = 0
@@ -1109,6 +1159,7 @@ export function bossSystem(dt: number) {
   if (!R) return
   if (B.state === 'hidden' || B.state === 'gone') return
   const pt = Transform.getOrNull(engine.PlayerEntity)
+  if (G.mode === 'fight') updateDelayed(dt)
   if (G.mode === 'fight' || B.state === 'dying') {
     switch (B.state) {
       case 'intro':

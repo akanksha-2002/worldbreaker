@@ -140,7 +140,15 @@ export const M = {
   shellViolet: mat('#F0B0FF', { a: 0.3, glow: '#D060FF', ei: 2.5 }),
   crack: mat('#24183A', { r: 1 }),
   crackGlow: mat('#FF7A30', { glow: '#FF5010', ei: 2.5 }),
-  dust: mat('#E8D2A8', { a: 0.6 })
+  dust: mat('#E8D2A8', { a: 0.6 }),
+  // molten corruption
+  molten: mat('#3A0A12', { glow: '#FF4A12', ei: 1.8, r: 0.4 }),
+  moltenHot: mat('#FF8A2A', { glow: '#FF6A10', ei: 3.2, r: 0.3 }),
+  moltenWarn: mat('#FF7A30', { a: 0.35, glow: '#FF5A10', ei: 1.6 }),
+  moltenWave: mat('#FF7A2A', { a: 0.85, glow: '#FF4A00', ei: 3 }),
+  jadeGlow: mat('#7FFFD4', { a: 0.45, glow: '#3FFFC0', ei: 1.8 }),
+  spike: mat('#7FE8FF', { glow: '#3FC8FF', ei: 1.8, a: 0.92, r: 0.15 }),
+  spikeWarn: mat('#BFF4FF', { a: 0.45, glow: '#7FE0FF', ei: 2 })
 }
 
 // ---------------------------------------------------------------- entities
@@ -200,7 +208,7 @@ export function spawn(o: SpawnOpts = {}): Entity {
 }
 
 export function setVisible(e: Entity, visible: boolean) {
-  VisibilityComponent.createOrReplace(e, { visible })
+  VisibilityComponent.createOrReplace(e, { visible, propagateToChildren: true })
 }
 
 export function setPos(e: Entity, p: Vector3) {

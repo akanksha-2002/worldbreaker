@@ -9,6 +9,7 @@ import { clearCombat } from './combat'
 import { clearCorruption, worldPurifiedPct } from './corruption'
 import { resetDestructibles } from './destructibles'
 import { clearEffects } from './effects'
+import { clearHazards } from './hazards'
 import { setWorldMood, resetWorldMood } from './world'
 
 export const FIGHT_LIMIT = CFG.maxTime - 12 // leaves room for the victory sequence inside 5 minutes
@@ -48,6 +49,7 @@ export function startFight(isRetry: boolean) {
   clearCombat()
   clearEffects()
   clearCorruption()
+  clearHazards()
   resetDestructibles()
   resetWorldMood()
   resetStats()
@@ -95,6 +97,7 @@ function onRestore() {
 
 function defeat(reason: string) {
   if (G.mode !== 'fight') return
+  clearHazards()
   G.mode = 'defeat'
   G.defeatReason = reason
   G.retryReadyAt = G.now + 1.2

@@ -31,15 +31,15 @@ You keep your carried fragment when you switch forms. With ≥30 energy, your ne
 
 ## The fight (about 3–4 minutes)
 
-Vorax has **five attacks**, each with its own wind-up and telegraph:
+The battlefield is one flat jade arena that never changes. Instead, Vorax keeps changing the conditions of the fight. He has **five attacks**, each with its own wind-up and telegraph:
 
-| Attack | Tell | Counter |
-| --- | --- | --- |
-| **Earthshatter** | Rears up, red circle and cracks spreading on the ground | Leave the circle, then **jump** the shockwave. Its debris becomes fragments. |
-| **Rampage** | Paws the ground, red lane with racing arrows | Step out of the lane sideways. He smashes everything in his path and is dizzy afterwards. |
-| **Devourer's Cannon** *(phase II)* | Jaw opens, orange energy gathers in his mouth | **Volt** parry as it reaches you to reflect it |
-| **Corruption Breath** *(phase II)* | Inhales violet mist | Move off the violet ground, or purify it with a Volt discharge |
-| **Extinction Pulse** *(finale)* | Rears up, every crystal flares, 4 s countdown | **Reflect it with Volt**, or dodge it and hit his exposed heart while he's exhausted |
+| Attack | Tell | What it does to the battlefield | Counter |
+| --- | --- | --- | --- |
+| **Earthshatter** | Rears up, red circle and spreading cracks | Shockwave; in phase II a **molten wave** (two in a row). **Crystal spikes erupt** around the crater and shatter into throwable crystals. | Leave the circle, **jump** the wave, collect the crystals |
+| **Rampage** | Paws the ground, red lane with racing arrows | Smashes through; in phase II **molten walls rise along both sides** of his path for 5 s. There are always gaps, and walls never rise on top of you. | Step out of the lane, slip through a gap |
+| **Devourer's Cannon** *(phase II)* | Jaw opens, energy gathers | Drops a big **energy ball that rolls after you**, scorching the floor (two balls below half health) | **Volt** parry as it reaches you to reflect it |
+| **Corruption Breath** *(phase II)* | Inhales | **Molten corruption pools** spread across the floor | Step off them, or purify with a Volt discharge |
+| **Extinction Pulse** *(finale)* | Rears up, every crystal flares, 4 s countdown | Two **molten waves** roll out across the arena, then a colossal sphere | Jump the waves, then **reflect** the sphere, or dodge it and hit his exposed heart |
 
 1. **Phase I: The World Devourer.** Two armour plates cover his core (2 fragment hits each). Once they're gone, deal 60 damage to the core.
 2. **Phase II: The Worldbreaker.** He collapses, devours part of the land and rises bigger and burning. The sky darkens and the river turns violet. His core stays open, and corruption starts spreading.

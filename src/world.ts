@@ -1,216 +1,176 @@
-// The kingdom of Auralis: one connected 32 x 48 m landscape — crystal grove, a shallow
-// river with a bridge and stepping stones, vegetation, winding paths and ancient ruins.
-import { engine, Entity, Transform, ParticleSystem, TextShape, Billboard, BillboardMode } from '@dcl/sdk/ecs'
-import { Color3, Color4, Quaternion } from '@dcl/sdk/math'
-import { M, MatDef, applyMat, spawn, v, rand, pick, heightBlocks, WORLD, K, P } from './util'
+// The battlefield: one continuous, flat, jade-tiled arena ringed by a decorative fence and
+// monumental pillars. It never changes — all of the fight's complexity comes from Vorax.
+import { engine, Entity, Transform, MeshCollider, ParticleSystem, CameraModeArea, CameraType } from '@dcl/sdk/ecs'
+import { Color4, Quaternion } from '@dcl/sdk/math'
+import { M, MatDef, mat, applyMat, spawn, v, WORLD, ARENA } from './util'
 import { model } from './assets'
 
-type Flower = { petals: Entity; open: number; target: number; base: number }
-const flowers: Flower[] = []
-const waterParts: Entity[] = []
 const glowCrystals: { e: Entity; m: MatDef }[] = []
-const islands: { e: Entity; y: number; phase: number }[] = []
-const ripples: Entity[] = []
+const pillarGems: Entity[] = []
 let worldTime = 0
 
-/** Centre line of the river (z as a function of x). */
-export function riverZ(x: number) {
-  return 18 * K + Math.sin(x / (7 * K)) * 2.2 * K
-}
-/** The river is currently removed (blank floor for the redesign). Set to true to bring it back. */
-export const RIVER = false
-export function inRiver(x: number, z: number) {
-  return RIVER && Math.abs(z - riverZ(x)) < 3.2
-}
+// Battlefield palette (jade, gold and dark stone)
+const JADE_A = mat('#3FAF8A', { r: 0.35, m: 0.15 })
+const JADE_B = mat('#2E9575', { r: 0.35, m: 0.15 })
+const JADE_C = mat('#57C9A0', { r: 0.3, m: 0.15 })
+const JADE_DIM_A = mat('#2B6B5E', { r: 0.5 })
+const JADE_DIM_B = mat('#1F5A4E', { r: 0.5 })
+const GROUT = mat('#14322C', { r: 0.9 })
+const TRIM = mat('#D9B45A', { m: 0.8, r: 0.3 })
+const TRIM_GLOW = mat('#FFE6A0', { glow: '#FFC94A', ei: 1.6 })
+const STONE = mat('#E8E0CC', { r: 0.6 })
+const STONE_DARK = mat('#9E9580', { r: 0.7 })
+const PLINTH = mat('#2A2438', { r: 0.8 })
+const GEM = mat('#7FFFD4', { glow: '#3FFFC0', ei: 2.5, a: 0.9, r: 0.15 })
 
-// ---------------------------------------------------------------- pieces
-
-function tree(x: number, z: number, s = 1, leaf: MatDef = M.leafPink) {
-  const root = spawn({ pos: v(x, 0, z), euler: [0, rand(0, 360), 0] })
-  spawn({ shape: 'cyl', parent: root, pos: v(0, 2 * s, 0), scale: v(0.8 * s, 4 * s, 0.8 * s), m: M.trunk, collider: true })
-  if (model('tree', root)) return
-  spawn({ shape: 'sphere', parent: root, pos: v(0, 4.7 * s, 0), scale: v(4 * s, 3.2 * s, 4 * s), m: leaf })
-  spawn({ shape: 'sphere', parent: root, pos: v(1.2 * s, 4.1 * s, 0.5 * s), scale: v(2.4 * s, 2 * s, 2.4 * s), m: leaf })
-  spawn({ shape: 'sphere', parent: root, pos: v(-1 * s, 5.4 * s, -0.6 * s), scale: v(2.2 * s, 2 * s, 2.2 * s), m: leaf })
+/** There is no river any more; kept so the corruption grid's safety check still compiles. */
+export function inRiver(_x: number, _z: number) {
+  return false
 }
 
-function crystalFormation(x: number, z: number, s = 1) {
-  for (let i = 0; i < 4; i++) {
-    const h = rand(2.2, 5) * s
-    const m = i % 2 === 0 ? M.crystalCyan : M.crystalPink
-    const e = spawn({
-      shape: 'box',
-      pos: v(x + rand(-1, 1) * s, h / 2 - 0.2, z + rand(-1, 1) * s),
-      scale: v(0.8 * s, h, 0.8 * s),
-      euler: [rand(-18, 18), rand(0, 90), rand(-18, 18)],
-      m,
-      collider: i === 0
-    })
-    glowCrystals.push({ e, m })
-  }
+function pillar(x: number, z: number, h: number, r: number) {
+  const root = spawn({ pos: v(x, 0, z) })
+  spawn({ shape: 'box', parent: root, pos: v(0, 0.6, 0), scale: v(r * 3, 1.2, r * 3), m: PLINTH, collider: true })
+  spawn({ shape: 'box', parent: root, pos: v(0, 1.35, 0), scale: v(r * 2.6, 0.3, r * 2.6), m: TRIM })
+  spawn({ shape: 'cyl', parent: root, pos: v(0, 1.5 + h / 2, 0), scale: v(r * 2, h, r * 2), m: STONE, collider: true })
+  for (let i = 0; i < 3; i++) spawn({ shape: 'cyl', parent: root, pos: v(0, 1.5 + h * (0.25 + i * 0.25), 0), scale: v(r * 2.1, 0.25, r * 2.1), m: TRIM })
+  spawn({ shape: 'box', parent: root, pos: v(0, 1.5 + h + 0.4, 0), scale: v(r * 2.8, 0.8, r * 2.8), m: STONE_DARK })
+  spawn({ shape: 'box', parent: root, pos: v(0, 1.5 + h + 0.9, 0), scale: v(r * 3.1, 0.25, r * 3.1), m: TRIM })
+  const gem = spawn({ shape: 'box', parent: root, pos: v(0, 1.5 + h + 2.2, 0), scale: v(r * 1.1, r * 2, r * 1.1), euler: [45, 0, 45], m: GEM })
+  pillarGems.push(gem)
+  glowCrystals.push({ e: gem, m: GEM })
 }
-
-function mushroom(x: number, z: number, s = 1) {
-  spawn({ shape: 'cyl', pos: v(x, 0.6 * s, z), scale: v(0.4 * s, 1.2 * s, 0.4 * s), m: M.ivory })
-  spawn({ shape: 'sphere', pos: v(x, 1.25 * s, z), scale: v(1.6 * s, 0.7 * s, 1.6 * s), m: pick([M.petalPink, M.petalBlue, M.crystalGold]) })
-}
-
-function giantFlower(x: number, z: number, s = 1) {
-  const h = rand(2.4, 3.8) * s
-  spawn({ shape: 'cyl', pos: v(x, h / 2, z), scale: v(0.25 * s, h, 0.25 * s), m: M.stem })
-  spawn({ shape: 'sphere', pos: v(x + 0.5 * s, h * 0.45, z), scale: v(1.2 * s, 0.2 * s, 0.6 * s), m: M.leafGreen, euler: [0, 0, 20] })
-  const head = spawn({ pos: v(x, h, z), euler: [rand(-15, 15), rand(0, 360), 0] })
-  const pm = pick([M.petalPink, M.petalYellow, M.petalBlue])
-  const petals = spawn({ parent: head, scale: 0.8 })
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2
-    spawn({
-      shape: 'sphere',
-      parent: petals,
-      pos: v(Math.cos(a) * s, 0, Math.sin(a) * s),
-      scale: v(1.3 * s, 0.25 * s, 0.8 * s),
-      rot: Quaternion.fromEulerDegrees(0, (-a * 180) / Math.PI, 0),
-      m: pm
-    })
-  }
-  spawn({ shape: 'sphere', parent: head, scale: 0.8 * s, m: M.crystalGold })
-  flowers.push({ petals, open: 0.8, target: 0.8, base: 0.8 })
-}
-
-function column(x: number, z: number, h: number, y = 0) {
-  spawn({ shape: 'cyl', pos: v(x, y + h / 2, z), scale: v(1.1, h, 1.1), m: M.ruin, collider: true })
-  spawn({ shape: 'box', pos: v(x, y + 0.2, z), scale: v(1.5, 0.4, 1.5), m: M.ruinDark })
-  if (h > 4) spawn({ shape: 'box', pos: v(x, y + h + 0.2, z), scale: v(1.5, 0.4, 1.5), m: M.ruinDark })
-}
-
-function arch(x: number, z: number, yaw: number, broken = false) {
-  const root = spawn({ pos: v(x, 0, z), euler: [0, yaw, 0] })
-  spawn({ shape: 'cyl', parent: root, pos: v(-2, 2.5, 0), scale: v(1, 5, 1), m: M.ruin, collider: true })
-  spawn({ shape: 'cyl', parent: root, pos: v(2, broken ? 1.5 : 2.5, 0), scale: v(1, broken ? 3 : 5, 1), m: M.ruin, collider: true })
-  if (model('arch', root)) return
-  if (!broken) {
-    spawn({ shape: 'box', parent: root, pos: v(0, 5.3, 0), scale: v(5.6, 0.8, 1.3), m: M.ruinDark, collider: true })
-    spawn({ shape: 'box', parent: root, pos: v(0, 5.9, 0), scale: v(1.8, 0.45, 1.1), m: M.gold })
-  } else {
-    spawn({ shape: 'box', parent: root, pos: v(-0.8, 5.2, 0), scale: v(3.4, 0.8, 1.3), m: M.ruinDark, euler: [0, 0, -8] })
-    spawn({ shape: 'box', parent: root, pos: v(2.8, 0.3, 1.4), scale: v(2, 0.6, 1.1), m: M.ruinDark, euler: [0, 30, 0] })
-  }
-}
-
-function wallSegment(cx: number, cz: number, lenX: number, lenZ: number, h = 2.8) {
-  spawn({ shape: 'box', pos: v(cx, h / 2, cz), scale: v(lenX, h, lenZ), m: M.ruin, collider: true })
-  spawn({ shape: 'box', pos: v(cx, h + 0.15, cz), scale: v(lenX + 0.2, 0.3, lenZ + 0.2), m: M.ruinDark })
-}
-
-function pathPiece(x1: number, z1: number, x2: number, z2: number, w = 2.6) {
-  const len = Math.hypot(x2 - x1, z2 - z1)
-  const yaw = (Math.atan2(x2 - x1, z2 - z1) * 180) / Math.PI
-  spawn({ shape: 'box', pos: v((x1 + x2) / 2, 0.012, (z1 + z2) / 2), scale: v(w, 0.01, len + w * 0.6), euler: [0, yaw, 0], m: M.path })
-}
-
-function island(x: number, y: number, z: number, s: number) {
-  const root = spawn({ pos: v(x, y, z) })
-  spawn({ shape: 'cone', parent: root, pos: v(0, -2 * s, 0), scale: v(5 * s, 4 * s, 5 * s), rBot: 0, rTop: 0.5, m: M.cliffDark })
-  spawn({ shape: 'cyl', parent: root, pos: v(0, 0.1, 0), scale: v(5.2 * s, 0.4, 5.2 * s), m: M.cliffTop })
-  spawn({ shape: 'cyl', parent: root, pos: v(0.7 * s, 1.3 * s, 0.3 * s), scale: v(0.35 * s, 2.4 * s, 0.35 * s), m: M.trunk })
-  spawn({ shape: 'sphere', parent: root, pos: v(0.7 * s, 2.8 * s, 0.3 * s), scale: v(2.2 * s, 1.8 * s, 2.2 * s), m: pick([M.leafPink, M.leafTeal]) })
-  const c = spawn({ shape: 'box', parent: root, pos: v(-1 * s, 0.9 * s, -0.5 * s), scale: v(0.5 * s, 1.8 * s, 0.5 * s), euler: [10, 30, 0], m: M.crystalCyan })
-  glowCrystals.push({ e: c, m: M.crystalCyan })
-  // a small waterfall pouring off the island
-  const fall = spawn({ shape: 'box', parent: root, pos: v(2.4 * s, -1.6 * s, 0), scale: v(0.15, 3.2 * s, 0.9 * s), m: M.water })
-  waterParts.push(fall)
-  islands.push({ e: root, y, phase: rand(0, 6) })
-}
-
-// ---------------------------------------------------------------- build
 
 export function buildWorld() {
-  // An open valley: wide battlefield in the middle, scenery pushed to the edges.
-  // Positions use the 64 m design space through P()/K, so changing WORLD rescales the layout.
   const W = WORLD
   const c = W / 2
-  spawn({ shape: 'box', pos: v(c, -0.5, c), scale: v(W, 1, W), m: M.grass, collider: true })
-  spawn({ shape: 'cyl', pos: P(32, 36, 0.006), scale: v(30 * K, 0.01, 26 * K), m: M.grassDark })
+  const A = ARENA
+  const size = A.maxX - A.minX
 
-  // ---------------- perimeter cliffs (all meshes stay inside the scene)
-  const cliffs: [number, number][] = []
-  for (let x = 2.4; x <= W - 2.4; x += 4.6) {
-    cliffs.push([x, 2.4])
-    cliffs.push([x, W - 2.4])
+  // Always third-person inside the arena (best framing for a giant boss)
+  const cam = engine.addEntity()
+  Transform.create(cam, { position: v(c, 4, c) })
+  CameraModeArea.create(cam, { area: v(W, 12, W), mode: CameraType.CT_THIRD_PERSON })
+
+  // Ground with the one physical floor collider
+  spawn({ shape: 'box', pos: v(c, -0.5, c), scale: v(W, 1, W), m: PLINTH, collider: true })
+
+  const root = spawn({ pos: v(c, 0, c) })
+  const custom = model('battlefield', root)
+  if (!custom) {
+    // --- jade tile floor: grout base + slightly raised tiles in three shades
+    spawn({ shape: 'box', pos: v(c, 0.01, c), scale: v(size + 1.2, 0.02, size + 1.2), m: GROUT })
+    const N = 14
+    const T = size / N
+    for (let i = 0; i < N; i++) {
+      for (let j = 0; j < N; j++) {
+        const x = A.minX + T * (i + 0.5)
+        const z = A.minZ + T * (j + 0.5)
+        const ring = Math.max(Math.abs(i - (N - 1) / 2), Math.abs(j - (N - 1) / 2))
+        const m = ring > N / 2 - 1.5 ? ((i + j) % 2 ? JADE_DIM_A : JADE_DIM_B) : (i + j) % 2 ? JADE_A : (i * 7 + j * 3) % 5 === 0 ? JADE_C : JADE_B
+        spawn({ shape: 'box', pos: v(x, 0.04, z), scale: v(T - 0.22, 0.06, T - 0.22), m })
+      }
+    }
+    // central medallion
+    spawn({ shape: 'cyl', pos: v(c, 0.075, c), scale: v(15, 0.02, 15), m: TRIM })
+    spawn({ shape: 'cyl', pos: v(c, 0.085, c), scale: v(14, 0.02, 14), m: JADE_C })
+    spawn({ shape: 'cyl', pos: v(c, 0.095, c), scale: v(8.4, 0.02, 8.4), m: TRIM })
+    spawn({ shape: 'cyl', pos: v(c, 0.105, c), scale: v(7.6, 0.02, 7.6), m: JADE_B })
+    for (let k = 0; k < 8; k++) spawn({ shape: 'box', pos: v(c, 0.1, c), scale: v(0.3, 0.02, 14.6), euler: [0, k * 22.5, 0], m: TRIM })
+    // gold border inlay
+    for (const [x, z, sx, sz] of [
+      [c, A.minZ + 0.3, size, 0.35],
+      [c, A.maxZ - 0.3, size, 0.35],
+      [A.minX + 0.3, c, 0.35, size],
+      [A.maxX - 0.3, c, 0.35, size]
+    ])
+      spawn({ shape: 'box', pos: v(x, 0.08, z), scale: v(sx, 0.03, sz), m: TRIM_GLOW })
+
+    // --- decorative fence: jade posts with gold caps and two gold rails
+    const step = 4
+    for (let k = 0; k <= size / step; k++) {
+      const t = A.minX + k * step
+      for (const [x, z] of [
+        [t, A.minZ - 0.6],
+        [t, A.maxZ + 0.6],
+        [A.minX - 0.6, t],
+        [A.maxX + 0.6, t]
+      ]) {
+        spawn({ shape: 'box', pos: v(x, 0.8, z), scale: v(0.45, 1.6, 0.45), m: JADE_B })
+        spawn({ shape: 'sphere', pos: v(x, 1.75, z), scale: 0.4, m: TRIM })
+      }
+    }
+    for (const y of [0.55, 1.25]) {
+      spawn({ shape: 'box', pos: v(c, y, A.minZ - 0.6), scale: v(size, 0.12, 0.12), m: TRIM })
+      spawn({ shape: 'box', pos: v(c, y, A.maxZ + 0.6), scale: v(size, 0.12, 0.12), m: TRIM })
+      spawn({ shape: 'box', pos: v(A.minX - 0.6, y, c), scale: v(0.12, 0.12, size), m: TRIM })
+      spawn({ shape: 'box', pos: v(A.maxX + 0.6, y, c), scale: v(0.12, 0.12, size), m: TRIM })
+    }
+
+    // --- monumental pillars around the arena (corners are the tallest)
+    const off = 3
+    for (const [x, z] of [
+      [A.minX - off, A.minZ - off],
+      [A.maxX + off, A.minZ - off],
+      [A.minX - off, A.maxZ + off],
+      [A.maxX + off, A.maxZ + off]
+    ])
+      pillar(x, z, 22, 1.4)
+    for (const f of [0.25, 0.5, 0.75]) {
+      const t = A.minX + size * f
+      pillar(t, A.minZ - off, 15, 1)
+      pillar(t, A.maxZ + off, 15, 1)
+      pillar(A.minX - off, t, 15, 1)
+      pillar(A.maxX + off, t, 15, 1)
+    }
   }
-  for (let z = 7; z <= W - 7; z += 4.6) {
-    cliffs.push([2.4, z])
-    cliffs.push([W - 2.4, z])
-  }
-  for (const [x, z] of cliffs) {
-    const h = rand(7, 13)
-    spawn({ shape: 'box', pos: v(x, h / 2, z), scale: v(4.8, h, 4.8), euler: [0, rand(-12, 12), 0], m: Math.random() < 0.5 ? M.cliff : M.cliffDark, collider: true })
-    spawn({ shape: 'box', pos: v(x, h + 0.1, z), scale: v(4.6, 0.3, 4.6), euler: [0, rand(-12, 12), 0], m: M.cliffTop })
-    if (Math.random() < 0.25) spawn({ shape: 'sphere', pos: v(x, h + 0.7, z), scale: v(3, 1.6, 3), m: M.leafGreen })
-  }
-  const mr = 5.8 * K
-  for (const [x, z] of [
-    [mr, mr],
-    [W - mr, mr],
-    [mr, W - mr],
-    [W - mr, W - mr]
+
+  // Invisible boundary walls at the fence line (kept even with a custom battlefield model)
+  for (const [x, z, sx, sz] of [
+    [c, A.minZ - 0.6, size + 2, 0.6],
+    [c, A.maxZ + 0.6, size + 2, 0.6],
+    [A.minX - 0.6, c, 0.6, size + 2],
+    [A.maxX + 0.6, c, 0.6, size + 2]
   ]) {
-    spawn({ shape: 'cone', pos: v(x, 14 * K, z), scale: v(mr * 2, 28 * K, mr * 2), rBot: 0.5, rTop: 0, m: M.cliffDark })
-    spawn({ shape: 'cone', pos: v(x, 25.2 * K, z), scale: v(3.6 * K, 5.6 * K, 3.6 * K), rBot: 0.5, rTop: 0, m: M.ivory })
-  }
-  // a few mid-edge peaks so the horizon isn't flat
-  for (const [x, z] of [
-    [c, 4.5],
-    [4.5, c],
-    [W - 4.5, c * 1.1],
-    [c * 0.8, W - 4.5]
-  ]) {
-    spawn({ shape: 'cone', pos: v(x, 9 * K, z), scale: v(8, 18 * K, 8), rBot: 0.5, rTop: 0, m: M.cliff })
+    const wall = engine.addEntity()
+    Transform.create(wall, { position: v(x, 3, z), scale: v(sx, 6, sz) })
+    MeshCollider.setBox(wall)
   }
 
-  // The battlefield floor is intentionally empty: trees, crystals, flowers, ruins,
-  // temple, river and bridge were removed for the redesign. The builders above
-  // (tree, crystalFormation, giantFlower, column, arch, wallSegment, island…) are kept
-  // so new set dressing can be placed quickly — keep it at the edges of the arena.
-
-  // floating islands: the kingdom continues beyond the valley
-  island(12 * K, 28 * K, 14 * K, 1.4)
-  island(52 * K, 32 * K, 26 * K, 1.6)
-  island(18 * K, 36 * K, 52 * K, 1.3)
-  island(48 * K, 26 * K, 54 * K, 1.1)
-  island(30 * K, 42 * K, 28 * K, 0.9)
+  // Drifting jade motes for atmosphere
+  const motes = spawn({ pos: v(c, 3, c) })
+  ParticleSystem.create(motes, {
+    rate: 12,
+    lifetime: 5,
+    maxParticles: 60,
+    initialSize: { start: 0.12, end: 0.22 },
+    initialVelocitySpeed: { start: 0.1, end: 0.4 },
+    gravity: -0.03,
+    initialColor: { start: Color4.create(0.5, 1, 0.85, 1), end: Color4.create(1, 0.9, 0.5, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 0.9), end: Color4.create(1, 1, 1, 0) },
+    shape: ParticleSystem.Shape.Box({ size: v(size, 5, size) })
+  })
 }
 
 // ---------------------------------------------------------------- mood
 
-/** 0 = healthy, 1 = phase II (corrupted), 2 = restored after victory */
+/** 0 = healthy, 1 = phase II (corrupted light), 2 = restored after victory */
 export function setWorldMood(level: number) {
-  for (const w of waterParts) applyMat(w, level === 1 ? M.waterMurky : M.water)
-  for (const f of flowers) f.target = level === 2 ? 1.3 : level === 1 ? 0.35 : f.base
-  for (const c of glowCrystals) applyMat(c.e, level === 1 ? M.vHorn : level === 2 ? M.crystalGold : c.m)
+  for (const g of glowCrystals) applyMat(g.e, level === 1 ? M.vHornHot : level === 2 ? M.crystalGold : g.m)
 }
 
 export function resetWorldMood() {
   setWorldMood(0)
 }
 
-/** Every crystal in the world flares (Extinction Pulse). */
+/** Every crystal on the battlefield flares (Extinction Pulse). */
 export function flareCrystals(on: boolean) {
-  for (const c of glowCrystals) applyMat(c.e, on ? M.vHornHot : M.vHorn)
+  for (const g of glowCrystals) applyMat(g.e, on ? M.vCoreHot : M.vHornHot)
 }
 
 export function worldSystem(dt: number) {
   worldTime += dt
-  for (const f of flowers) {
-    if (Math.abs(f.open - f.target) > 0.002) {
-      f.open += (f.target - f.open) * Math.min(1, dt * 2.5)
-      Transform.getMutable(f.petals).scale = v(f.open, f.open, f.open)
-    }
-  }
-  for (const isl of islands) Transform.getMutable(isl.e).position.y = isl.y + Math.sin(worldTime * 0.5 + isl.phase) * 0.8
-  for (let i = 0; i < ripples.length; i++) {
-    const k = ((worldTime * 0.6 + i * 0.37) % 1)
-    const s = 0.6 + k * 2.2
-    Transform.getMutable(ripples[i]).scale = v(s, 0.02, s * 0.7)
+  for (let i = 0; i < pillarGems.length; i++) {
+    Transform.getMutable(pillarGems[i]).rotation = Quaternion.fromEulerDegrees(45, worldTime * 40 + i * 30, 45)
   }
 }

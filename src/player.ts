@@ -74,13 +74,13 @@ export function buildPlayerVisuals() {
   field = spawn({ shape: 'sphere', parent: engine.PlayerEntity, pos: v(0, 1.0, 0), scale: 3.2, m: M.voltField })
   setVisible(field, false)
   // Pip
-  pipRoot = spawn({ pos: pipPos, scale: 0.6 })
+  pipRoot = spawn({ pos: pipPos, scale: 0.42 })
   spawn({ shape: 'sphere', parent: pipRoot, scale: 0.42, m: M.pip })
   spawn({ shape: 'sphere', parent: pipRoot, pos: v(-0.09, 0.05, 0.17), scale: v(0.08, 0.12, 0.06), m: M.black })
   spawn({ shape: 'sphere', parent: pipRoot, pos: v(0.09, 0.05, 0.17), scale: v(0.08, 0.12, 0.06), m: M.black })
   spawn({ shape: 'sphere', parent: pipRoot, pos: v(-0.07, 0.08, 0.2), scale: 0.025, m: M.white })
   spawn({ shape: 'sphere', parent: pipRoot, pos: v(0.11, 0.08, 0.2), scale: 0.025, m: M.white })
-  for (let i = 0; i < 3; i++) pipTail.push(spawn({ shape: 'sphere', pos: pipPos, scale: 0.12 - i * 0.03, m: M.pip }))
+  for (let i = 0; i < 3; i++) pipTail.push(spawn({ shape: 'sphere', pos: pipPos, scale: 0.08 - i * 0.02, m: M.pip }))
   ParticleSystem.create(pipRoot, {
     rate: 10,
     lifetime: 0.8,
@@ -287,7 +287,7 @@ export function playerSystem(dt: number): { pressedE: boolean } {
   const celebrate = G.mode === 'victory'
   const target = celebrate
     ? v(pt.position.x + flat.x * 2.2 + Math.cos(G.now * 4) * 0.8, pt.position.y + 2.2 + Math.sin(G.now * 6) * 0.4, pt.position.z + flat.z * 2.2 + Math.sin(G.now * 4) * 0.8)
-    : v(pt.position.x + flat.x * 1.3 + right.x * 1.2, pt.position.y + 2.1 + Math.sin(G.now * 2.4) * 0.12, pt.position.z + flat.z * 1.3 + right.z * 1.2)
+    : v(pt.position.x + flat.x * 1.3 + right.x * 1.2, pt.position.y + 2.0 + Math.sin(G.now * 2.4) * 0.1, pt.position.z + flat.z * 1.3 + right.z * 1.2)
   pipPos = v(smooth(pipPos.x, target.x, 5, dt), smooth(pipPos.y, target.y, 5, dt), smooth(pipPos.z, target.z, 5, dt))
   const pr = Transform.getMutable(pipRoot)
   pr.position = pipPos

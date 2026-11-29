@@ -25,6 +25,18 @@ export const ASSETS = {
   // (facing +Z) in the right place, because Vorax models hang off his body pivot. See ASSETS.md.
   vorax: { src: '', scale: 1, offset: [0, -4.2, 2.2], rotation: [0, 0, 0], clips: {} } as AssetSlot,
   voraxPhase2: { src: '', scale: 1, offset: [0, -4.2, 2.2], rotation: [0, 0, 0], clips: {} } as AssetSlot,
+  // ---- Battlefield (supplied): one continuous jade arena. Origin at the arena centre on the floor.
+  // When set, the built-in tiles/fence/pillars are hidden; the invisible boundary colliders stay.
+  battlefield: { src: '', scale: 1 } as AssetSlot,
+  // ---- Hazards (supplied). Each is authored at 1 m and scaled by the game:
+  //   moltenWall   1 m long (X) × 1 m tall (Y) × 1 m thick (Z), origin at bottom centre
+  //   moltenPuddle 1 m diameter disc, origin at centre on the floor
+  //   crystalSpike 1 m tall spike, origin at its base
+  //   energyBall   1 m diameter sphere, origin at centre
+  moltenWall: { src: '', scale: 1 } as AssetSlot,
+  moltenPuddle: { src: '', scale: 1 } as AssetSlot,
+  crystalSpike: { src: '', scale: 1 } as AssetSlot,
+  energyBall: { src: '', scale: 1 } as AssetSlot,
   // Breakable props (visual only; colliders stay primitive)
   crystal: { src: '', scale: 1 } as AssetSlot,
   rock: { src: '', scale: 1 } as AssetSlot,
