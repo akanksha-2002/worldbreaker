@@ -17,10 +17,10 @@ import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { isMobile } from '@dcl/sdk/platform'
 import { M, MatDef, applyMat, spawn, setVisible, v, smooth, groundHeight } from './util'
 import { G, CFG, Form, pip } from './state'
-import { burst, disc, flash, popup, shockRing } from './effects'
+import { burst, disc, flash, popup, shockRing, crater } from './effects'
 import { sfx } from './audio'
 import { smashAt } from './destructibles'
-import { nearestFragment, takeFragment, throwCarried, fireDischarge } from './combat'
+import { nearestFragment, takeFragment, throwCarried, fireDischarge, spawnFragment } from './combat'
 import { purify } from './corruption'
 import { bossSmash } from './boss'
 
@@ -171,11 +171,17 @@ function primary() {
     shockRing(v(front.x, groundHeight(front.x, front.z), front.z), 0.4, 2.8, 0.3, M.titanRing, 0.25, 0.4)
     flash(v(front.x, p.y + 1, front.z), 1.3, M.titan, 0.18)
     if (hitBoss || hitObj) markFormUsed('titan')
-    else sfx('stomp', 0.5, 1.4)
-    if (!hitObj && !hitBoss && G.now - lastNothingHint > 12 && G.mode === 'fight') {
-      lastNothingHint = G.now
-      pip('Get right next to a rock, crystal or pillar to smash it!', 0, 2.6)
-    }
+    else if (!G.carry && !nearestFragment(p, 3.5)) {
+      // Rip a chunk straight out of the ground — ammunition is everywhere
+      const g = groundHeight(front.x, front.z)
+      spawnFragment(Math.random() < 0.25 ? 'crystal' : 'rock', v(front.x, 0, front.z), true)
+      burst(v(front.x, g + 0.3, front.z), 8, M.rock, 5, 0.35, 6)
+      burst(v(front.x, g + 0.2, front.z), 4, M.dust, 3, 0.5, 2, 0.8)
+      crater(v(front.x, g, front.z), 0.9, 2.5)
+      sfx('smash', 0.9, 0.9)
+      markFormUsed('titan')
+      if (G.stats.smashes++ === 0) pip('You tore a chunk out of the ground! Press E to grab it, then E again to throw it at Vorax!', 2, 4)
+    } else sfx('stomp', 0.5, 1.4)
   } else if (G.form === 'volt') {
     holdStart = G.now
     if (G.parryCd > 0) return
@@ -222,7 +228,7 @@ function interact() {
   }
   if (G.now - lastNothingHint > 8) {
     lastNothingHint = G.now
-    pip(G.form === 'titan' ? 'Nothing to grab! Smash something first, then press E on a fragment.' : 'Nothing to grab! Press F to become Titan and smash something.', 0, 3)
+    pip(G.form === 'titan' ? 'Nothing to grab! Click to smash the ground first, then press E on the chunk.' : 'Nothing to grab! Press F for Titan, then click to tear a chunk out of the ground.', 0, 3)
   }
 }
 

@@ -15,10 +15,10 @@ let worldTime = 0
 
 /** Centre line of the river (z as a function of x). */
 export function riverZ(x: number) {
-  return 21 + Math.sin(x / 4.5) * 1.6
+  return 18 + Math.sin(x / 7) * 2.2
 }
 export function inRiver(x: number, z: number) {
-  return Math.abs(z - riverZ(x)) < 2.0
+  return Math.abs(z - riverZ(x)) < 2.6
 }
 
 // ---------------------------------------------------------------- pieces
@@ -123,158 +123,138 @@ function island(x: number, y: number, z: number, s: number) {
 // ---------------------------------------------------------------- build
 
 export function buildWorld() {
-  spawn({ shape: 'box', pos: v(16, -0.5, 24), scale: v(32, 1, 48), m: M.grass, collider: true })
-  // soft ground variation
-  spawn({ shape: 'box', pos: v(8, 0.004, 11), scale: v(11, 0.01, 13), m: M.grove, euler: [0, 12, 0] })
-  spawn({ shape: 'box', pos: v(16, 0.005, 37), scale: v(24, 0.01, 17), m: M.ruinGround })
+  // 64 x 64 m valley: an open battlefield in the middle, scenery pushed to the edges
+  spawn({ shape: 'box', pos: v(32, -0.5, 32), scale: v(64, 1, 64), m: M.grass, collider: true })
+  spawn({ shape: 'box', pos: v(13, 0.004, 33), scale: v(15, 0.01, 30), m: M.grove, euler: [0, 6, 0] })
+  spawn({ shape: 'box', pos: v(32, 0.005, 52), scale: v(48, 0.01, 14), m: M.ruinGround })
+  spawn({ shape: 'cyl', pos: v(32, 0.006, 36), scale: v(30, 0.01, 26), m: M.grassDark })
 
-  // ---------------- perimeter cliffs (all meshes stay inside the 32 x 48 m scene)
+  // ---------------- perimeter cliffs (all meshes stay inside the 64 x 64 m scene)
   const cliffs: [number, number][] = []
-  for (let x = 1.6; x <= 30.5; x += 4.4) {
-    cliffs.push([x, 1.5])
-    cliffs.push([x, 46.5])
+  for (let x = 2.4; x <= 61.6; x += 4.6) {
+    cliffs.push([x, 2.4])
+    cliffs.push([x, 61.6])
   }
-  for (let z = 5.8; z <= 42.5; z += 4.4) {
-    cliffs.push([1.5, z])
-    cliffs.push([30.5, z])
+  for (let z = 7; z <= 57; z += 4.6) {
+    cliffs.push([2.4, z])
+    cliffs.push([61.6, z])
   }
   for (const [x, z] of cliffs) {
-    const h = rand(4.5, 8.5)
-    spawn({ shape: 'box', pos: v(x, h / 2, z), scale: v(4, h, 4), euler: [0, rand(-12, 12), 0], m: Math.random() < 0.5 ? M.cliff : M.cliffDark, collider: true })
-    spawn({ shape: 'box', pos: v(x, h + 0.1, z), scale: v(3.8, 0.3, 3.8), euler: [0, rand(-12, 12), 0], m: M.cliffTop })
-    if (Math.random() < 0.35) spawn({ shape: 'sphere', pos: v(x, h + 0.6, z), scale: v(2.4, 1.4, 2.4), m: M.leafGreen })
+    const h = rand(6, 11)
+    spawn({ shape: 'box', pos: v(x, h / 2, z), scale: v(4.8, h, 4.8), euler: [0, rand(-12, 12), 0], m: Math.random() < 0.5 ? M.cliff : M.cliffDark, collider: true })
+    spawn({ shape: 'box', pos: v(x, h + 0.1, z), scale: v(4.6, 0.3, 4.6), euler: [0, rand(-12, 12), 0], m: M.cliffTop })
+    if (Math.random() < 0.3) spawn({ shape: 'sphere', pos: v(x, h + 0.7, z), scale: v(3, 1.6, 3), m: M.leafGreen })
   }
   for (const [x, z] of [
-    [4, 4],
-    [28, 4],
-    [4, 44],
-    [28, 44]
+    [6, 6],
+    [58, 6],
+    [6, 58],
+    [58, 58]
   ]) {
-    spawn({ shape: 'cone', pos: v(x, 9, z), scale: v(7.5, 18, 7.5), rBot: 0.5, rTop: 0, m: M.cliffDark })
-    spawn({ shape: 'cone', pos: v(x, 16.4, z), scale: v(2.4, 3.6, 2.4), rBot: 0.5, rTop: 0, m: M.ivory })
+    spawn({ shape: 'cone', pos: v(x, 14, z), scale: v(11.5, 28, 11.5), rBot: 0.5, rTop: 0, m: M.cliffDark })
+    spawn({ shape: 'cone', pos: v(x, 25.2, z), scale: v(3.6, 5.6, 3.6), rBot: 0.5, rTop: 0, m: M.ivory })
   }
 
-  // ---------------- the shallow river (walkable; it crosses the whole valley)
-  for (let x = 3; x < 29; x += 2) {
-    const z = riverZ(x + 1)
-    const slope = (Math.atan2(riverZ(x + 2) - riverZ(x), 2) * 180) / Math.PI
-    spawn({ shape: 'box', pos: v(x + 1, 0.008, z), scale: v(2.3, 0.01, 4.8), euler: [0, -slope, 0], m: M.path })
-    const w = spawn({ shape: 'box', pos: v(x + 1, 0.03, z), scale: v(2.3, 0.02, 3.6), euler: [0, -slope, 0], m: M.water })
+  // ---------------- the shallow river across the south (walkable everywhere)
+  for (let x = 5; x < 59; x += 3) {
+    const z = riverZ(x + 1.5)
+    const slope = (Math.atan2(riverZ(x + 3) - riverZ(x), 3) * 180) / Math.PI
+    spawn({ shape: 'box', pos: v(x + 1.5, 0.008, z), scale: v(3.3, 0.01, 6.2), euler: [0, -slope, 0], m: M.path })
+    const w = spawn({ shape: 'box', pos: v(x + 1.5, 0.03, z), scale: v(3.3, 0.02, 4.8), euler: [0, -slope, 0], m: M.water })
     waterParts.push(w)
-    if (x % 4 === 1) {
-      spawn({ shape: 'sphere', pos: v(x + rand(0, 2), 0.1, z + (Math.random() < 0.5 ? -2.2 : 2.2)), scale: v(0.9, 0.4, 0.7), m: M.stoneDark })
-    }
   }
-  for (let i = 0; i < 6; i++) {
-    const x = 4 + i * 4.4
-    const r = spawn({ shape: 'cyl', pos: v(x, 0.05, riverZ(x)), scale: v(1.2, 0.02, 1.2), m: M.foam })
-    ripples.push(r)
+  for (let i = 0; i < 7; i++) {
+    const x = 8 + i * 8
+    ripples.push(spawn({ shape: 'cyl', pos: v(x, 0.05, riverZ(x)), scale: v(1.2, 0.02, 1.2), m: M.foam }))
   }
-  // stone bridge (low deck, walk straight over it)
-  heightBlocks.push({ minX: 7.6, maxX: 10.4, minZ: 17.5, maxZ: 24.5, top: 0.25 })
-  const bridge = spawn({ pos: v(9, 0, 21) })
+  // low stone bridge on the main path
+  heightBlocks.push({ minX: 30.4, maxX: 33.6, minZ: riverZ(32) - 4, maxZ: riverZ(32) + 4, top: 0.25 })
+  const bridge = spawn({ pos: v(32, 0, riverZ(32)) })
   if (!model('bridge', bridge)) {
-    spawn({ shape: 'box', parent: bridge, pos: v(0, 0.12, 0), scale: v(2.8, 0.25, 7), m: M.ruin, collider: true })
-    for (const dx of [-1.45, 1.45]) {
-      spawn({ shape: 'box', parent: bridge, pos: v(dx, 0.55, 0), scale: v(0.25, 0.6, 7), m: M.ruinDark, collider: true })
-      for (const dz of [-3.3, 0, 3.3]) spawn({ shape: 'box', parent: bridge, pos: v(dx, 0.95, dz), scale: v(0.45, 0.4, 0.45), m: M.gold })
+    spawn({ shape: 'box', parent: bridge, pos: v(0, 0.12, 0), scale: v(3.2, 0.25, 8), m: M.ruin, collider: true })
+    for (const dx of [-1.65, 1.65]) {
+      spawn({ shape: 'box', parent: bridge, pos: v(dx, 0.55, 0), scale: v(0.25, 0.6, 8), m: M.ruinDark, collider: true })
+      for (const dz of [-3.8, 0, 3.8]) spawn({ shape: 'box', parent: bridge, pos: v(dx, 0.95, dz), scale: v(0.45, 0.4, 0.45), m: M.gold })
     }
   }
-  // stepping stones
-  for (let i = 0; i < 4; i++) {
-    const z = riverZ(23) - 2.4 + i * 1.6
-    spawn({ shape: 'cyl', pos: v(23 + (i % 2) * 0.6, 0.08, z), scale: v(1.3, 0.16, 1.3), m: M.stone })
-  }
 
-  // ---------------- paths (a winding route, never a circle)
-  pathPiece(16, 3.5, 12.5, 12)
-  pathPiece(12.5, 12, 9, 17.5)
-  pathPiece(9, 24.5, 12.5, 30)
-  pathPiece(12.5, 30, 16, 39)
-  pathPiece(16, 9, 22.5, 16.5, 2)
-  pathPiece(23, 25.5, 21, 31, 2)
+  // ---------------- paths
+  pathPiece(32, 5, 32, riverZ(32) - 4, 3)
+  pathPiece(32, riverZ(32) + 4, 33, 34, 3)
+  pathPiece(33, 34, 32, 54, 3)
 
-  // ---------------- south: crystal grove (west) and blossom meadow (east)
-  crystalFormation(5, 8, 1.1)
-  crystalFormation(4.5, 15.5, 0.9)
-  crystalFormation(11, 5, 0.8)
-  tree(26, 7, 1, M.leafPink)
-  tree(27, 14, 0.9, M.leafTeal)
-  tree(20.5, 5.5, 0.75, M.leafTeal)
-  tree(5, 26, 0.9, M.leafPink)
-  mushroom(24, 11, 1.1)
-  mushroom(25.5, 12.5, 0.8)
-  mushroom(7.5, 12, 0.9)
+  // ---------------- edge scenery only — the middle stays open for the fight
+  crystalFormation(9, 28, 1.3)
+  crystalFormation(55.5, 27, 1.2)
+  crystalFormation(55, 54, 1.1)
+  crystalFormation(9, 9, 1)
+  tree(54, 10, 1.2, M.leafPink)
+  tree(10, 23, 1.1, M.leafTeal)
+  tree(56, 36, 1.1, M.leafTeal)
+  tree(12, 56, 1.2, M.leafPink)
+  mushroom(50, 9, 1.3)
+  mushroom(15, 11, 1)
   for (const [x, z] of [
-    [21, 9],
-    [27.5, 10.5],
-    [23.5, 15.5],
-    [19, 13],
-    [6.5, 19],
-    [26.5, 24.5],
-    [13, 7.5]
+    [18, 9],
+    [46, 8],
+    [8, 36],
+    [57, 44],
+    [21, 56],
+    [43, 57]
   ])
-    giantFlower(x, z, rand(0.85, 1.15))
-  const fireflies = spawn({ pos: v(16, 2, 14) })
+    giantFlower(x, z, rand(1.1, 1.4))
+  const fireflies = spawn({ pos: v(32, 2.5, 34) })
   ParticleSystem.create(fireflies, {
-    rate: 8,
+    rate: 10,
     lifetime: 4,
-    maxParticles: 36,
-    initialSize: { start: 0.12, end: 0.22 },
+    maxParticles: 50,
+    initialSize: { start: 0.15, end: 0.25 },
     initialVelocitySpeed: { start: 0.2, end: 0.6 },
     gravity: -0.02,
     initialColor: { start: Color4.create(0.4, 1, 0.9, 1), end: Color4.create(1, 0.6, 1, 1) },
     colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(1, 1, 1, 0) },
-    shape: ParticleSystem.Shape.Box({ size: v(22, 3, 14) })
+    shape: ParticleSystem.Shape.Box({ size: v(46, 4, 40) })
   })
 
-  // ---------------- north: ancient ruins and the Genesis temple
-  heightBlocks.push({ minX: 9, maxX: 23, minZ: 41, maxZ: 45, top: 0.8 })
-  const temple = spawn({ pos: v(16, 0, 43) })
-  spawn({ shape: 'box', parent: temple, pos: v(0, 0.4, 0), scale: v(14, 0.8, 4), m: M.ruin, collider: true })
-  spawn({ shape: 'box', parent: temple, pos: v(0, 0.2, -2.6), scale: v(9, 0.4, 1.2), m: M.ruinDark, collider: true })
+  // ---------------- north: the Genesis temple and ruins
+  heightBlocks.push({ minX: 22, maxX: 42, minZ: 56, maxZ: 60, top: 0.8 })
+  const temple = spawn({ pos: v(32, 0, 58) })
+  spawn({ shape: 'box', parent: temple, pos: v(0, 0.4, 0), scale: v(20, 0.8, 4), m: M.ruin, collider: true })
+  spawn({ shape: 'box', parent: temple, pos: v(0, 0.2, -2.6), scale: v(12, 0.4, 1.2), m: M.ruinDark, collider: true })
   if (!model('temple', temple)) {
     for (const [dx, h] of [
-      [-6, 7],
-      [-3, 7],
-      [3, 4],
-      [6, 7]
+      [-8.5, 9],
+      [-4.5, 9],
+      [4.5, 5],
+      [8.5, 9]
     ])
-      column(16 + dx, 44.2, h, 0.8)
-    spawn({ shape: 'box', pos: v(11.5, 8.5, 44.2), scale: v(4.6, 0.8, 2), m: M.ruinDark, euler: [0, 0, -4], collider: true })
-    spawn({ shape: 'box', pos: v(16, 2.2, 43.4), scale: v(2.6, 2.8, 1.6), m: M.ruinDark })
-    const gem = spawn({ shape: 'box', pos: v(16, 4.2, 43.4), scale: v(0.9, 1.4, 0.9), euler: [45, 0, 45], m: M.crystalGold })
+      column(32 + dx, 59.2, h, 0.8)
+    spawn({ shape: 'box', pos: v(26, 10.5, 59.2), scale: v(5.6, 0.9, 2), m: M.ruinDark, euler: [0, 0, -4], collider: true })
+    spawn({ shape: 'box', pos: v(32, 2.6, 58.4), scale: v(3, 3.6, 1.6), m: M.ruinDark })
+    const gem = spawn({ shape: 'box', pos: v(32, 5.2, 58.4), scale: v(1.1, 1.8, 1.1), euler: [45, 0, 45], m: M.crystalGold })
     glowCrystals.push({ e: gem, m: M.crystalGold })
   }
-  arch(6.5, 33, 15, true)
-  arch(21.5, 31.5, -10)
-  // ruin walls with two breakable shortcuts (see destructibles.ts)
-  wallSegment(4.5, 27.5, 3, 0.9) // west line: [3..6] gap [6..9] [9..11]
-  wallSegment(10, 27.5, 2, 0.9)
-  wallSegment(26, 30.5, 0.9, 3) // east line along x=26: [29..32] gap [32..35] [35..40]
-  wallSegment(26, 37.5, 0.9, 5)
-  for (const [x, z] of [
-    [20, 38.5],
-    [9, 38],
-    [13.5, 34.5]
-  ]) {
-    spawn({ shape: 'box', pos: v(x, 0.35, z), scale: v(1.8, 0.7, 1.1), euler: [0, rand(0, 180), rand(-10, 10)], m: M.ruinDark, collider: true })
-  }
-  crystalFormation(27.5, 42, 0.8)
-  crystalFormation(4.5, 41.5, 0.9)
+  arch(16, 50, 20, true)
+  arch(48, 50, -20)
+  // ruin walls at the edges, each with a breakable shortcut (see destructibles.ts)
+  wallSegment(8, 46, 4, 1) // west ruin: [6..10] gap [10..14] [14..18]
+  wallSegment(16, 46, 4, 1)
+  wallSegment(52, 40.5, 1, 5) // east ruin along x=52: [38..43] gap [43..47] [47..52]
+  wallSegment(52, 49.5, 1, 5)
 
   // entrance stones and sign
-  for (const x of [13, 19]) spawn({ shape: 'box', pos: v(x, 1.8, 6.5), scale: v(1, 3.6, 1), euler: [0, 45, 0], m: M.crystalCyan, collider: true })
+  for (const x of [28.5, 35.5]) spawn({ shape: 'box', pos: v(x, 2, 10), scale: v(1.1, 4, 1.1), euler: [0, 45, 0], m: M.crystalCyan, collider: true })
   const sign = engine.addEntity()
-  Transform.create(sign, { position: v(16, 4.3, 6.5) })
+  Transform.create(sign, { position: v(32, 4.8, 10) })
   Billboard.create(sign, { billboardMode: BillboardMode.BM_Y })
-  TextShape.create(sign, { text: 'AURALIS', fontSize: 3.5, textColor: Color4.fromHexString('#FFE6A8'), outlineWidth: 0.2, outlineColor: Color3.fromHexString('#3A1E50') })
+  TextShape.create(sign, { text: 'AURALIS', fontSize: 4, textColor: Color4.fromHexString('#FFE6A8'), outlineWidth: 0.2, outlineColor: Color3.fromHexString('#3A1E50') })
 
   // floating islands: the kingdom continues beyond the valley
-  island(7, 20, 9, 0.9)
-  island(25, 24, 30, 1)
-  island(10, 27, 40, 0.8)
-  island(24, 18, 12, 0.6)
+  island(12, 26, 14, 1.1)
+  island(52, 30, 26, 1.3)
+  island(18, 34, 52, 1)
+  island(48, 24, 54, 0.8)
+  island(30, 40, 28, 0.7)
 }
 
 // ---------------------------------------------------------------- mood

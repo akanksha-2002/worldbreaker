@@ -30,8 +30,8 @@ export const CFG = {
   dischargeCost: 30
 }
 
-export const SPAWN = Vector3.create(16, 0.2, 5)
-export const SPAWN_LOOK = Vector3.create(16, 3, 32)
+export const SPAWN = Vector3.create(32, 0.2, 8)
+export const SPAWN_LOOK = Vector3.create(32, 5, 40)
 
 export type Carry = { kind: FragKind; enhanced: boolean } | null
 

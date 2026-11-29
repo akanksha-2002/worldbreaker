@@ -34,11 +34,14 @@ export const ATTACK_NAMES: Record<Attack, string> = {
   breath: 'CORRUPTION BREATH'
 }
 
-const WAYPOINTS = [v(16, 0, 33), v(11, 0, 30), v(21, 0, 29.5), v(16, 0, 25), v(12, 0, 15), v(20, 0, 15.5)]
-const INTRO_POS = v(15.5, 0, 36.5)
-const PILLAR_POS = v(19, 0, 38)
+const WAYPOINTS = [v(32, 0, 42), v(22, 0, 36), v(42, 0, 36), v(32, 0, 31), v(23, 0, 27), v(41, 0, 27)]
+const INTRO_POS = v(32, 0, 47)
+const PILLAR_POS = v(37, 0, 51.5)
+/** Vorax's size. Phase II grows him further. Gameplay radii below all scale with it. */
+const BASE_SCALE = 1.5
+const PHASE2_SCALE = 1.8
 const PIVOT = v(0, 4.2, -2.2)
-const LANE = { minX: 7, maxX: 25, minZ: 10, maxZ: 38 }
+const LANE = { minX: 13, maxX: 51, minZ: 24, maxZ: 50 }
 
 // ---------------------------------------------------------------- rig
 
@@ -177,8 +180,8 @@ const B = {
   pos: v(INTRO_POS.x, 0, INTRO_POS.z),
   y: -14,
   yaw: 180,
-  scale: 1,
-  scaleTarget: 1,
+  scale: BASE_SCALE,
+  scaleTarget: BASE_SCALE,
   pitch: 0,
   pitchTarget: 0,
   headPitch: 0,
@@ -426,14 +429,14 @@ function chooseAttack(): Attack {
   const pd = pt ? hdist(pt.position, B.pos) : 20
   if (G.phase === 1) {
     if (B.firstAttack) return 'slam'
-    if (pd < 7) return 'slam'
+    if (pd < 10) return 'slam'
     return B.last === 'slam' ? 'charge' : Math.random() < 0.55 ? 'slam' : 'charge'
   }
   if (B.attacksDone === 0) return 'cannon'
   if (B.attacksDone === 1) return 'breath'
   if (B.sinceCannon >= 2) return 'cannon'
   let options: Attack[] = (['cannon', 'breath', 'slam', 'charge'] as Attack[]).filter((a) => a !== B.last)
-  if (pd < 7) options = options.filter((a) => a !== 'charge')
+  if (pd < 10) options = options.filter((a) => a !== 'charge')
   return pick(options)
 }
 
@@ -469,8 +472,8 @@ function beginAttack(a: Attack) {
       B.pitchTarget = -38
       B.headPitchTarget = -18
       B.jawTarget = 25
-      B.slamAt = frontPoint(7.5)
-      showTelegraph(B.slamAt, 7.5 * B.scale)
+      B.slamAt = frontPoint(6.5)
+      showTelegraph(B.slamAt, 5 * B.scale)
       sfx('roar', 0.9, 1)
       sfx('warn', 0.6)
       setClip('slam')
@@ -479,7 +482,7 @@ function beginAttack(a: Attack) {
     }
     case 'charge': {
       const dir = Vector3.normalize(v(pp.x - B.pos.x, 0, pp.z - B.pos.z))
-      const dist = hdist(pp, B.pos) + 7
+      const dist = hdist(pp, B.pos) + 10
       let end = v(B.pos.x + dir.x * dist, 0, B.pos.z + dir.z * dist)
       end = v(clamp(end.x, LANE.minX, LANE.maxX), 0, clamp(end.z, LANE.minZ, LANE.maxZ))
       B.charge = { from: v(B.pos.x, 0, B.pos.z), to: end, hit: false }
@@ -533,8 +536,8 @@ function actAttack(a: Attack) {
     case 'breath': {
       B.headPitchTarget = 14
       const dir = Vector3.normalize(v(pp.x - B.pos.x, 0, pp.z - B.pos.z))
-      corruptCone(v(B.pos.x, 0, B.pos.z), dir, 22, 24, 1.3)
-      corruptArea(pp, 3.5, 1.3)
+      corruptCone(v(B.pos.x, 0, B.pos.z), dir, 22 * B.scale, 22, 1.3)
+      corruptArea(pp, 4.5, 1.3)
       sfx('breath', 1)
       break
     }
@@ -589,9 +592,9 @@ function updateAttack(dt: number) {
     const progress = clamp(1 - B.t / total, 0, 1)
     if (a !== 'charge') faceToward(pp, dt, 90)
     if (a === 'slam') {
-      B.slamAt = frontPoint(7.5)
-      showTelegraph(B.slamAt, 7.5 * B.scale)
-      showCracks(B.slamAt, 7.5 * B.scale, progress)
+      B.slamAt = frontPoint(6.5)
+      showTelegraph(B.slamAt, 5 * B.scale)
+      showCracks(B.slamAt, 5 * B.scale, progress)
       if (G.now - B.lastFx > 0.25) {
         B.lastFx = G.now
         burst(v(B.slamAt.x, 0.2, B.slamAt.z), 2, M.rock, 3, 0.3, 4, 0.6)
@@ -641,15 +644,15 @@ function updateAttack(dt: number) {
         burst(v(at.x, at.y + 0.5, at.z), 18, M.rock, 10, 0.55, 9)
         burst(v(at.x, at.y + 0.3, at.z), 8, M.dust, 7, 0.6, 3, 1)
         flash(v(at.x, at.y + 0.5, at.z), 6, M.shock, 0.3)
-        crater(at, 3.2, 4.5)
-        spikeRing(at, 2.5, 8, M.stoneDark, 1.8)
-        if (pt && hdist(pp, at) < 4.5 * B.scale && !isAirborne()) hurtPlayer('slam', at)
+        crater(at, 2.2 * B.scale, 4.5)
+        spikeRing(at, 1.7 * B.scale, 9, M.stoneDark, 1.2 * B.scale)
+        if (pt && hdist(pp, at) < 5 * B.scale && !isAirborne()) hurtPlayer('slam', at)
         let ringDone = false
         let nextSpike = 5
-        shockRing(at, 1, 17, 1.2, M.shock, 0.55, 0.9, (r) => {
+        shockRing(at, 1, 16 * B.scale, 1.3, M.shock, 0.6, 1, (r) => {
           if (r > nextSpike) {
-            spikeRing(at, r, Math.floor(r * 1.4), M.rock, 1.2)
-            nextSpike += 4
+            spikeRing(at, r, Math.min(26, Math.floor(r * 1.2)), M.rock, 1.3)
+            nextSpike += 5
           }
           if (ringDone || !pt) return
           const p = Transform.get(engine.PlayerEntity).position
@@ -672,9 +675,9 @@ function updateAttack(dt: number) {
       const d = Math.hypot(dx, dz)
       B.walking = true
       if (d > 0.5) {
-        const step = Math.min(d, 22 * dt)
+        const step = Math.min(d, 26 * dt)
         B.pos = v(B.pos.x + (dx / d) * step, 0, B.pos.z + (dz / d) * step)
-        crushAround(frontPoint(5), 2.5)
+        crushAround(frontPoint(5), 2.5 * B.scale)
         if (!B.charge.hit && pt && hdist(pp, frontPoint(3)) < 4 * B.scale && pp.y < groundHeight(pp.x, pp.z) + 3) {
           B.charge.hit = true
           hurtPlayer('charge', B.pos)
@@ -724,9 +727,9 @@ function faceToward(p: Vector3, dt: number, rate: number) {
 function pickWaypoint(): Vector3 {
   const pt = Transform.getOrNull(engine.PlayerEntity)
   const pp = pt ? pt.position : v(16, 0, 10)
-  const candidates = WAYPOINTS.map((w, i) => ({ w, i })).filter((c) => c.i !== B.wpIndex && hdist(c.w, B.pos) > 5 && hdist(c.w, pp) > 7)
+  const candidates = WAYPOINTS.map((w, i) => ({ w, i })).filter((c) => c.i !== B.wpIndex && hdist(c.w, B.pos) > 6 && hdist(c.w, pp) > 10)
   if (!candidates.length) return WAYPOINTS[0]
-  candidates.sort((a, b) => Math.abs(hdist(a.w, pp) - 13) - Math.abs(hdist(b.w, pp) - 13))
+  candidates.sort((a, b) => Math.abs(hdist(a.w, pp) - 18) - Math.abs(hdist(b.w, pp) - 18))
   const c = candidates[Math.floor(Math.random() * Math.min(2, candidates.length))]
   B.wpIndex = c.i
   return c.w
@@ -747,9 +750,9 @@ function updateMove(dt: number) {
     return
   }
   B.walking = true
-  const step = Math.min(d, (G.phase === 2 ? 7 : 6) * dt)
+  const step = Math.min(d, (G.phase === 2 ? 9 : 7.5) * dt)
   B.pos = v(B.pos.x + (dx / d) * step, 0, B.pos.z + (dz / d) * step)
-  crushAround(frontPoint(4.5), 1.5)
+  crushAround(frontPoint(4.5), 1.5 * B.scale)
 }
 
 // ---------------------------------------------------------------- phase II transformation
@@ -790,12 +793,12 @@ function updateTransition(dt: number) {
       flyInto(v(B.pos.x + Math.cos(a) * r, 0.5, B.pos.z + Math.sin(a) * r), core, i % 2 ? M.rock : M.crystalPink, rand(1.1, 1.8), rand(0.6, 1.1))
     }
     absorbAll(core)
-    crushAround(B.pos, 7)
+    crushAround(B.pos, 10)
   }
   if (B.stage >= 2) B.hornScale = Math.min(1.45, B.hornScale + dt * 0.3)
   if (B.stage === 2 && B.t > 2.4) {
     B.stage = 3
-    B.scaleTarget = 1.2
+    B.scaleTarget = PHASE2_SCALE
     B.pitchTarget = -36
     B.headPitchTarget = -30
     B.jawTarget = 36
@@ -814,8 +817,8 @@ function updateTransition(dt: number) {
     for (const e of R.eyes) applyMat(e, M.vEyeAngry)
     for (const h of R.hornParts) applyMat(h, M.vHornHot)
     flash(core(), 12, M.vCrack, 0.6)
-    shockRing(v(B.pos.x, 0, B.pos.z), 2, 16, 1, M.trailViolet, 0.6, 1)
-    spikeRing(v(B.pos.x, 0, B.pos.z), 7, 12, M.vHorn, 2.2)
+    shockRing(v(B.pos.x, 0, B.pos.z), 2, 24, 1.1, M.trailViolet, 0.7, 1.2)
+    spikeRing(v(B.pos.x, 0, B.pos.z), 10, 16, M.vHorn, 2.8)
     music('phase2')
   }
   if (B.t > 3.8) {
@@ -877,7 +880,7 @@ function updatePulse(dt: number) {
       const r = rand(8, 15)
       flyInto(v(B.pos.x + Math.cos(a) * r, rand(0.5, 3), B.pos.z + Math.sin(a) * r), () => mouthPos(), Math.random() < 0.5 ? M.crystalPink : M.crystalCyan, 1.1, 0.4)
     }
-    if (Math.random() < dt * 2) disc(v(B.pos.x, 0, B.pos.z), 2, 14, 0.8, M.trailViolet, 0.1)
+    if (Math.random() < dt * 2) disc(v(B.pos.x, 0, B.pos.z), 2, 20, 0.8, M.trailViolet, 0.1)
     if (B.t >= 4) {
       B.stage = 2
       B.ultimateLaunched = true
@@ -979,7 +982,7 @@ function updateDying(dt: number) {
     G.flashWhite = 0.9
     flash(c, 22, M.white, 1.1)
     for (const m of [M.crystalCyan, M.crystalPink, M.crystalGold, M.petalPink, M.bloom, M.vHorn]) burst(c, 8, m, 13, 0.5, 12, 2.2)
-    shockRing(v(B.pos.x, 0.1, B.pos.z), 2, 34, 2.2, M.bloomRing, 0.8, 1.2)
+    shockRing(v(B.pos.x, 0.1, B.pos.z), 2, 48, 2.4, M.bloomRing, 0.8, 1.2)
     B.y = -40
     Transform.getMutable(R.root).position = v(B.pos.x, -40, B.pos.z)
     B.state = 'gone'
@@ -993,7 +996,7 @@ export function bossBeginIntro(skip: boolean) {
   resetBoss()
   B.state = 'intro'
   B.t = skip ? 1.6 : 0
-  B.y = skip ? 0 : -12
+  B.y = skip ? 0 : -20
   B.yaw = yawTo(INTRO_POS, v(16, 0, 6))
 }
 
@@ -1003,8 +1006,8 @@ export function resetBoss() {
     pos: v(INTRO_POS.x, 0, INTRO_POS.z),
     y: -14,
     yaw: 180,
-    scale: 1,
-    scaleTarget: 1,
+    scale: BASE_SCALE,
+    scaleTarget: BASE_SCALE,
     pitch: 0,
     pitchTarget: 0,
     headPitch: 0,
@@ -1067,7 +1070,7 @@ export function resetBoss() {
 function updateIntro(dt: number) {
   B.t += dt
   if (B.t < 2.2) {
-    B.y = Math.min(0, -12 + (B.t / 2.2) * 12)
+    B.y = Math.min(0, -20 + (B.t / 2.2) * 20)
     B.shake = 0.6
     if (Math.random() < dt * 12) burst(v(B.pos.x + rand(-5, 5), 0.3, B.pos.z + rand(-5, 5)), 2, M.rock, 6, 0.5, 8)
     if (B.t < dt * 1.5) {

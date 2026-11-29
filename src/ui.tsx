@@ -62,16 +62,19 @@ function Hearts() {
     hearts.push(
       <UiEntity
         key={`h${i}`}
-        uiTransform={{ width: 34, height: 34, margin: { right: 8 }, borderRadius: 17 }}
+        uiTransform={{ width: 26, height: 26, margin: { right: 6 }, borderRadius: 13 }}
         uiBackground={{ color: full ? C('#FF4F7A') : C('#3A2A44', 0.8) }}
       />
     )
   }
   const remaining = FIGHT_LIMIT - G.time
   return (
-    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 24, left: 30 }, width: 330, height: 120, flexDirection: 'column', padding: 12, borderRadius: 14 }} uiBackground={{ color: PANEL }}>
-      <Label value={`TIME  ${fmt(remaining)}`} fontSize={28} color={remaining < 30 ? C('#FF6060') : WHITE} uiTransform={{ width: 300, height: 40 }} textAlign="middle-left" />
-      <UiEntity uiTransform={{ flexDirection: 'row', width: 300, height: 44, alignItems: 'center' }}>{hearts}</UiEntity>
+    <UiEntity
+      uiTransform={{ positionType: 'absolute', position: { top: 140, left: 700 }, width: 520, height: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 14 }}
+      uiBackground={{ color: PANEL }}
+    >
+      <Label value={`TIME ${fmt(remaining)}`} fontSize={24} color={remaining < 30 ? C('#FF6060') : WHITE} uiTransform={{ width: 170, height: 40 }} textAlign="middle-center" />
+      <UiEntity uiTransform={{ flexDirection: 'row', height: 40, alignItems: 'center', margin: { left: 10 } }}>{hearts}</UiEntity>
     </UiEntity>
   )
 }
@@ -134,7 +137,7 @@ function Banner() {
   const k = G.banner.t / G.banner.dur
   const alpha = Math.min(1, k * 4, (1 - k) * 8 + 0.2)
   return (
-    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 230, left: 0 }, width: 1920, height: 140, flexDirection: 'column', alignItems: 'center', opacity: alpha }}>
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 250, left: 0 }, width: 1920, height: 140, flexDirection: 'column', alignItems: 'center', opacity: alpha }}>
       <Label value={G.banner.title} fontSize={56} color={GOLD} uiTransform={{ width: 1920, height: 76 }} textAlign="middle-center" />
       <Label value={G.banner.sub} fontSize={26} color={WHITE} uiTransform={{ width: 1920, height: 40 }} textAlign="middle-center" />
     </UiEntity>
@@ -179,7 +182,7 @@ function Title() {
       <Line key="a" text="WORLDBREAKER" size={72} color={GOLD} h={90} />,
       <Line key="b" text="Break the world. Become its weapon." size={28} color={WHITE} h={40} />,
       <Line key="c" text="Vorax, the ancient guardian of the Genesis Heart, is devouring the kingdom of Auralis. You are Moki — the one creature who can wield its energy." size={20} h={64} />,
-      <Line key="d" text="TITAN · smash rocks & crystals into fragments, then throw them at his armour" size={21} color={C('#FFB060')} />,
+      <Line key="d" text="TITAN · smash the ground or rocks into chunks, then throw them at his armour" size={21} color={C('#FFB060')} />,
       <Line key="e" text="VOLT · parry his cannon — perfect timing sends it back" size={21} color={C('#7FD0FF')} />,
       <Line key="f" text="VOLT · hold & release with 30 energy: discharge that purifies corruption" size={21} color={C('#7FD0FF')} />,
       <Line key="g" text="LMB Power  ·  E Grab / Throw  ·  F Transform  ·  Space Jump" size={20} color={WHITE} h={44} />,

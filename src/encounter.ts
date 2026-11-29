@@ -72,7 +72,7 @@ export function startFight(isRetry: boolean) {
   music('phase1')
   sfx('start')
   banner('VORAX, THE WORLD DEVOURER', 'Break his armour · Reflect his attacks · Restore Auralis', 3.2)
-  pip("That's Vorax! Click next to a crystal or rock to smash it, press E to grab a fragment, then E again to throw it at his armour!", 3, 6)
+  pip("That's Vorax! Click to smash the ground (or a rock), press E to grab the chunk, then E again to throw it at his armour!", 3, 6)
 }
 
 function onVictory() {
@@ -164,7 +164,7 @@ export function encounterSystem(dt: number, pressedE: boolean) {
     hintTimer -= dt
     if (G.now - G.lastBossDamageAt > 25 && hintTimer <= 0) {
       hintTimer = 14
-      if (G.phase === 1 && !G.coreExposed) pip('Hint: as Titan, click a crystal or rock next to you, press E on the fragment, aim at his chest plates and press E!', 2, 6)
+      if (G.phase === 1 && !G.coreExposed) pip('Hint: as Titan, click to tear a chunk from the ground, press E to grab it, aim at his chest plates and press E!', 2, 6)
       else if (G.phase === 2) pip('Hint: when his jaw glows orange, press F for Volt and click just as the sphere reaches you!', 2, 6)
       else pip('Hint: his glowing core is open — throw fragments at it with E, or smash it up close!', 2, 5)
     }

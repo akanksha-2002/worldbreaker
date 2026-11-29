@@ -257,7 +257,7 @@ export function forwardFromYaw(yawDeg: number) {
 // ---------------------------------------------------------------- terrain
 
 // Walkable area of the arena (the cliffs sit outside it).
-export const ARENA = { minX: 3, maxX: 29, minZ: 3, maxZ: 45 }
+export const ARENA = { minX: 6, maxX: 58, minZ: 6, maxZ: 58 }
 
 type HeightBlock = { minX: number; maxX: number; minZ: number; maxZ: number; top: number }
 type Ramp = { minX: number; maxX: number; minZ: number; maxZ: number; axis: 'x' | 'z'; from: number; to: number }

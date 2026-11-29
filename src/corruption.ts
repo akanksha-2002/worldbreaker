@@ -9,16 +9,16 @@ import { inRiver } from './world'
 type CellState = 'healthy' | 'warning' | 'corrupted' | 'restored'
 type Cell = { e: Entity; x: number; z: number; y: number; state: CellState; t: number; ix: number; iz: number }
 
-const NX = 7
-const NZ = 11
-const SIZE = 3.6
-const ORIGIN_X = 3.4
-const ORIGIN_Z = 3.2
+const NX = 13
+const NZ = 13
+const SIZE = 4
+const ORIGIN_X = 6
+const ORIGIN_Z = 6
 const grid: (Cell | null)[][] = []
 const cells: Cell[] = []
 let spreadTimer = 0
 export let corruptionRate = 0 // seconds between spread ticks (0 = no spreading)
-const MAX_SHARE = 0.35
+const MAX_SHARE = 0.3
 let exposure = 0
 
 function cellAt(x: number, z: number): Cell | null {
@@ -40,7 +40,7 @@ export function buildCorruption() {
         (k) => Math.abs(k - h) < 0.01
       )
       const wet = inRiver(x, z) || inRiver(x, z - 1.4) || inRiver(x, z + 1.4)
-      const nearSpawn = Math.abs(x - 16) < 4 && z < 9
+      const nearSpawn = Math.abs(x - 32) < 5 && z < 12
       if (!flat || wet || nearSpawn) {
         grid[ix].push(null)
         continue

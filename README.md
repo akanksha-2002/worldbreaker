@@ -24,7 +24,7 @@ The HUD always shows your current form, energy, what you're holding, your hearts
 
 | Form | Power (left click) | Use it for |
 | --- | --- | --- |
-| **Titan** (orange) | **Smash** a rock, crystal, pillar, ruined wall or energy container next to you. Smashing creates throwable fragments and sometimes energy or Heartfruit. It also punches his exposed core up close. | Making ammunition, breaking armour and opening shortcuts |
+| **Titan** (orange) | **Smash** the ground to tear out a throwable chunk, or smash a rock, crystal, pillar, ruined wall or energy container next to you. Smashing creates throwable fragments and sometimes energy or Heartfruit. It also punches his exposed core up close. | Making ammunition, breaking armour and opening shortcuts |
 | **Volt** (blue) | **Energy field** for 0.8 s. Catch his cannon in the *perfect window* (the field flashes white) to **reflect** it for 30 damage. Too early and you absorb it for +10 energy instead. **Hold and release** with ≥30 energy to fire a **discharge** (25 damage) that also **purifies** the corruption around you. | Turning his magic against him, and surviving corruption |
 
 You keep your carried fragment when you switch forms. With ≥30 energy, your next thrown fragment is **enhanced**: it does 30 damage and breaks a whole armour plate.
@@ -58,7 +58,7 @@ The game is complete with built-in shapes, but every visual can be replaced with
 
 Hit boxes, colliders and Vorax's weak points (core and armour plates) stay as they are, so a model can't break the fight.
 
-**Budget for this 2×3-parcel scene:** about 60,000 triangles and 28 textures in total. Aim for Vorax ≤ 15k triangles and props ≤ 2k, with 1024 px textures. Raw Meshy exports are usually far heavier, so decimate them in Blender first.
+**Budget for this 4×4-parcel scene:** about 160,000 triangles in total. Aim for Vorax ≤ 25k triangles and props ≤ 3k, with 1024 px textures. Raw Meshy exports are usually far heavier, so decimate them in Blender first.
 
 ## Running it locally
 
@@ -94,7 +94,7 @@ src/
   combat.ts         fragments, throwing with aim assist, boss projectiles, Volt reflection
   corruption.ts     spreading corruption grid and Volt purification
   destructibles.ts  breakable rocks, crystals, pillars, shortcut walls, containers, pickups
-  world.ts          the 32 x 48 m valley: crystals, river, bridge, meadow, ruins, temple
+  world.ts          the 64 x 64 m open valley: river, bridge, edge scenery, ruins, temple
   effects.ts        debris, shockwaves, flashes, floating text
   audio.ts          sound effects and dynamic music
   ui.tsx            HUD and result screens

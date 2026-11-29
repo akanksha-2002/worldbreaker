@@ -109,37 +109,34 @@ function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 
 }
 
 export function buildDestructibles() {
+  // Only a handful of props: Titan can also rip ammunition straight out of the ground.
   for (const [x, z] of [
-    [7.5, 10.5],
-    [10, 15],
-    [4.5, 13],
-    [13.5, 25.5],
-    [5.5, 31],
-    [20.5, 38.5],
-    [24, 27]
+    [15, 27],
+    [49, 27.5],
+    [22, 38],
+    [43, 39],
+    [10, 52],
+    [53, 55]
   ])
     make('crystal', x, z)
   for (const [x, z] of [
-    [18, 10.5],
-    [21, 13.5],
-    [14, 13],
-    [17.5, 27],
-    [11, 33.5],
-    [23, 36],
-    [27, 16.5]
+    [24, 26],
+    [40, 28],
+    [31, 45],
+    [17, 42]
   ])
     make('rock', x, z)
   for (const [x, z] of [
-    [19, 38],
-    [8, 36],
-    [24, 41]
+    [37, 51.5],
+    [13, 38],
+    [49, 36]
   ])
     make('pillar', x, z)
-  make('wall', 7.5, 27.5, { yaw: 0 })
-  make('wall', 26, 33.5, { yaw: 90 })
-  make('container', 28, 36, { reward: 'heart', yaw: 0 })
-  make('container', 24.5, 9, { reward: 'energy', yaw: 0 })
-  make('container', 5, 36.5, { reward: 'heart', yaw: 0 })
+  make('wall', 12, 46, { yaw: 0 })
+  make('wall', 52, 45, { yaw: 90 })
+  make('container', 56.5, 45, { reward: 'heart', yaw: 0 })
+  make('container', 9, 15, { reward: 'energy', yaw: 0 })
+  make('container', 9, 51, { reward: 'heart', yaw: 0 })
 }
 
 function breakIt(d: Destructible, byBoss = false) {
