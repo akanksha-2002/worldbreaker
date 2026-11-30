@@ -5,6 +5,7 @@ import {
   Transform,
   AvatarAttach,
   AvatarModifierArea,
+  Animator,
   Billboard,
   BillboardMode,
   MeshRenderer,
@@ -96,6 +97,10 @@ function animateVictory(t: number) {
   tb.position = v(0, leap, 0)
   tb.rotation = Quaternion.fromEulerDegrees(-6, spin, 0)
   tb.scale = v(1, 1, 1)
+  if (mokiRigs.length) {
+    setMokiWeights(t < 1.1 ? 'raise' : 'cheer', 1, 1)
+    return
+  }
   const pump = t < 1.1 ? 0 : Math.sin((t - 1.1) * 12)
   for (let i = 0; i < arms.length; i++) {
     const up = t < 1.1 ? -165 : i === (Math.floor((t - 1.1) * 1.9) % 2) ? -150 - pump * 25 : -40
@@ -110,24 +115,53 @@ function joint(parent: Entity, gx: number, gy: number, key: 'mokiArmL' | 'mokiAr
   return j
 }
 
+const MOKI_CLIPS = ['idle', 'walk', 'punchL', 'punchR', 'jump', 'cheer', 'raise']
+let mokiRigs: Entity[] = [] // [titan, volt] skinned models
+const mokiW: number[] = MOKI_CLIPS.map((c) => (c === 'idle' ? 1 : 0))
+let jumpAmt = 0
+
 function buildMoki(): boolean {
-  if (!hasModel('mokiBody')) return false
+  if (!hasModel('mokiTitanRig')) return false
   // hide the native avatar (and nametag) everywhere in the scene; Moki takes its place
   const area = engine.addEntity()
   Transform.create(area, { position: v(48, 30, 48), scale: v(96, 60, 96) })
   AvatarModifierArea.create(area, { area: v(96, 60, 96), modifiers: [AvatarModifierType.AMT_HIDE_AVATARS], excludeIds: [] })
   mokiRig = spawn({ parent: engine.PlayerEntity })
   mokiBody = spawn({ parent: mokiRig })
-  const torso = spawn({ parent: mokiBody, pos: v(0, HIP_Y, 0) })
-  model('mokiBody', torso)
-  arms.push(joint(mokiBody, 0.068, 0.06, 'mokiArmR'), joint(mokiBody, -0.068, 0.06, 'mokiArmL'))
-  legs.push(joint(mokiBody, 0.038, -0.045, 'mokiLegR'), joint(mokiBody, -0.038, -0.045, 'mokiLegL'))
+  // one skinned Moki per gauntlet pair: limbs bend at the joints, gauntlets ride on the fists
+  for (const key of ['mokiTitanRig', 'mokiVoltRig'] as const) {
+    const m = model(key, mokiBody)
+    if (!m) continue
+    Animator.createOrReplace(m, { states: MOKI_CLIPS.map((clip) => ({ clip, playing: true, loop: true, weight: clip === 'idle' ? 1 : 0, speed: 1, shouldReset: false })) })
+    mokiRigs.push(m)
+  }
+  if (mokiRigs[1]) setVisible(mokiRigs[1], false)
   return true
 }
 
 /** Where a gauntlet sits on Moki's fist, relative to the shoulder joint. */
 function mokiFist(side: number): Vector3 {
   return v((side ? 1 : -1) * 0.017 * MS, -0.11 * MS, 0.03 * MS)
+}
+
+function overlay(i: number, k: number) {
+  if (k <= 0) return
+  for (let j = 0; j < mokiW.length; j++) mokiW[j] *= 1 - k
+  mokiW[i] += k
+}
+function pushMokiWeights(walkSpeed: number) {
+  for (const m of mokiRigs) {
+    const a = Animator.getMutableOrNull(m)
+    if (!a) continue
+    for (let i = 0; i < a.states.length && i < mokiW.length; i++) {
+      a.states[i].weight = mokiW[i]
+      if (MOKI_CLIPS[i] === 'walk') a.states[i].speed = Math.max(0.3, walkSpeed)
+    }
+  }
+}
+function setMokiWeights(clip: string, k: number, speed: number) {
+  for (let i = 0; i < mokiW.length; i++) mokiW[i] = MOKI_CLIPS[i] === clip ? k : 0
+  pushMokiWeights(speed)
 }
 
 let victoryT = -1
@@ -178,6 +212,17 @@ function animateMoki(dt: number) {
   tb.position = v(0, bob - landT * 0.1, 0)
   tb.rotation = Quaternion.fromEulerDegrees(moveAmt * 7 + punch * 8 + (air ? -4 : 0), punch * (punchSide ? -14 : 14), s * 3 * moveAmt)
   tb.scale = v(1 + landT * 0.05, 1 - landT * 0.1, 1 + landT * 0.05)
+  if (mokiRigs.length) {
+    // blend the baked clips: idle <-> walk by speed, then jump and punch overlays
+    jumpAmt = smooth(jumpAmt, air ? 1 : 0, 14, dt)
+    for (let i = 0; i < MOKI_CLIPS.length; i++) mokiW[i] = 0
+    mokiW[0] = 1 - moveAmt
+    mokiW[1] = moveAmt
+    overlay(MOKI_CLIPS.indexOf('jump'), jumpAmt * 0.85)
+    if (punchT > 0) overlay(MOKI_CLIPS.indexOf(punchSide === 0 ? 'punchR' : 'punchL'), punch)
+    pushMokiWeights((2 + speed * 1.7) / ((2 * Math.PI) / 0.6))
+    return
+  }
   const stride = 48 * moveAmt
   for (let i = 0; i < legs.length; i++) {
     const swing = (i ? -1 : 1) * s * stride
@@ -197,17 +242,18 @@ function animateMoki(dt: number) {
 
 function gauntlet(anchor: AvatarAnchorPointType, left: boolean): Entity[] {
   const root = engine.addEntity()
-  if (mokiBody) Transform.create(root, { parent: arms[left ? 0 : 1], position: mokiFist(left ? 0 : 1) })
+  if (mokiRigs.length) Transform.create(root, { parent: mokiBody!, position: v(left ? -0.45 : 0.45, 0.6, 0.16) })
+  else if (mokiBody) Transform.create(root, { parent: arms[left ? 0 : 1], position: mokiFist(left ? 0 : 1) })
   else {
     Transform.create(root, {})
     AvatarAttach.create(root, { anchorPointId: anchor })
   }
   // 'pop' is scaled for the transformation flash; models sit inside it
   const pop = spawn({ parent: root, rot: Quaternion.fromEulerDegrees(0, left ? 180 : 0, 0) })
-  const titan = model('gauntletTitan', pop)
-  const volt = model('gauntletVolt', pop)
+  const titan = mokiRigs.length ? null : model('gauntletTitan', pop)
+  const volt = mokiRigs.length ? null : model('gauntletVolt', pop)
   const prim: Entity[] = []
-  if (!titan || !volt) {
+  if (!mokiRigs.length && (!titan || !volt)) {
     prim.push(spawn({ shape: 'sphere', parent: pop, scale: 0.2, m: M.titan }))
     prim.push(spawn({ shape: 'sphere', parent: pop, pos: v(0, -0.03, 0), scale: v(0.16, 0.1, 0.16), m: M.titanDark }))
   }
@@ -257,6 +303,10 @@ function applyForm(f: Form, silent = false) {
   for (const h of hands) {
     if (h.titan) setVisible(h.titan, f === 'titan')
     if (h.volt) setVisible(h.volt, f === 'volt')
+  }
+  if (mokiRigs.length === 2) {
+    setVisible(mokiRigs[0], f === 'titan')
+    setVisible(mokiRigs[1], f === 'volt')
   }
   for (const h of hands) handFx(h.fx, f)
   applyMat(heart, f === 'titan' ? M.titan : M.volt)

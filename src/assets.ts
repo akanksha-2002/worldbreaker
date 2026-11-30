@@ -55,6 +55,9 @@ export const ASSETS = {
   moki: { src: '', scale: 1 } as AssetSlot,
   // Moki cut into five rigid parts, each with its origin at its joint (shoulder / hip), so the
   // limbs can swing. 0.32 m model x 5.3 = ~1.7 m.
+  // Moki with a skeleton (tools/rig_moki.py), one file per gauntlet pair; feet at the origin
+  mokiTitanRig: { src: 'assets/models/moki_titan_rig.glb', scale: 5.3, offset: [0, 0.85, 0] } as AssetSlot,
+  mokiVoltRig: { src: 'assets/models/moki_volt_rig.glb', scale: 5.3, offset: [0, 0.85, 0] } as AssetSlot,
   mokiBody: { src: 'assets/models/moki_body.glb', scale: 5.3 } as AssetSlot,
   mokiArmL: { src: 'assets/models/moki_armL.glb', scale: 5.3 } as AssetSlot,
   mokiArmR: { src: 'assets/models/moki_armR.glb', scale: 5.3 } as AssetSlot,
