@@ -399,6 +399,8 @@ def sfx():
     for k in ('transform_bloom', 'seed', 'shield_up', 'shield_break', 'swoosh'):
         S.pop(k, None)
     for k, x in S.items():
+        if k in EXTERNAL:
+            continue  # replaced by licensed recordings (see README credits)
         write(k, x, 'ogg', 0.85)
     print(f'{len(S)} sound effects')
 
@@ -613,12 +615,18 @@ def wrap_loop(x, seconds):
 LOOPS = {'title': (84, 8), 'phase1': (120, 16), 'phase2': (150, 16), 'pulse': (72, 6)}
 
 
+# files supplied by the team from Pixabay: never overwrite them
+EXTERNAL = {'moki_hup', 'moki_hurt', 'moki_heavy', 'music_phase1', 'music_phase2', 'music_victory'}
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     sfx()
     # phase II uses the choir/brass 'Worldbreaker' theme
     for name, fn in [('title', music_title), ('phase1', music_phase1), ('phase2', music_phase3),
                      ('pulse', music_pulse), ('victory', music_victory)]:
+        if f'music_{name}' in EXTERNAL:
+            continue
         x = fn()
         if name in LOOPS:
             bpm, bars = LOOPS[name]

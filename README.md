@@ -102,9 +102,14 @@ tools/
 - **Design:** WORLDBREAKER team: *add every creator's name here before submitting*
 - **Code:** written for this jam with AI-assisted development (allowed by the jam rules)
 - **3D art:** original models created by the WORLDBREAKER team with AI-assisted generation (*name the tools used, e.g. Meshy / Aholo*), then optimized for Decentraland. Effects and HUD are built in code.
-- **Audio:** all music and sound effects are original, synthesized from scratch by `tools/make_audio.py`. There are no samples or third-party audio.
+- **Music** (from [Pixabay](https://pixabay.com/music/), Pixabay Content License; trimmed and loudness-matched):
+  - Phase I: *Final Battle (Epic Orchestral Action Background Music)* by **mumarmds** (Pixabay #361154)
+  - Phase II: *Intense* by **nastelbom** (Pixabay #453507)
+  - Victory: *Award / Awards Fanfare Music* by **ikoliks_aj** (Pixabay #468194)
+- **Moki's voice** (from Pixabay, Pixabay Content License): *Female Fighter Voice* grunts by **phatphrogstudio** (Pixabay #582534, #582532, #582541)
+- **Everything else in audio** (title and Extinction Pulse music, Vorax's roars, all other sound effects) is original, synthesized from scratch by `tools/make_audio.py`.
 - Built with the [Decentraland SDK7](https://docs.decentraland.org).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) for the code and original assets. The Pixabay music and voice files listed above remain under the [Pixabay Content License](https://pixabay.com/service/license-summary/) and are not relicensed under MIT.

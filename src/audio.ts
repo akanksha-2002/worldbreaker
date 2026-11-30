@@ -40,6 +40,7 @@ export const SFX = [
   'moki_hup',
   'moki_jump',
   'moki_hurt',
+  'moki_heavy',
   'moki_cheer'
 ] as const
 export type SfxName = (typeof SFX)[number]
