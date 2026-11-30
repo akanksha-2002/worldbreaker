@@ -1,5 +1,7 @@
 # WORLDBREAKER
 
+![WORLDBREAKER](images/cover.png)
+
 **Break the world. Become its weapon.**
 
 A five-minute final boss fight in the Genesis Sanctuary, built for the [Game Over 2026](https://itch.io/jam/game-over-2026) jam, running in the Decentraland World **`rgl45dcl.eth`**.
