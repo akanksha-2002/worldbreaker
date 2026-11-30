@@ -2,9 +2,9 @@
 // Everything is pooled and scripted (no physics): walls rise from a warning strip, block
 // movement with a box collider, then dissolve. Crystal spikes erupt and shatter into
 // throwable fragments.
-import { engine, Entity, Transform, MeshCollider } from '@dcl/sdk/ecs'
-import { Quaternion, Vector3 } from '@dcl/sdk/math'
-import { M, spawn, setVisible, v, rand, hdist, groundHeight, yawTo, clampToArena } from './util'
+import { engine, Entity, Transform, MeshCollider, MeshRenderer, Material, MaterialTransparencyMode, ParticleSystem, PBParticleSystem_BlendMode } from '@dcl/sdk/ecs'
+import { Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
+import { M, spawn, setVisible, v, rand, hdist, groundHeight, yawTo, clampToArena, SPARK_TEX } from './util'
 import { G } from './state'
 import { burst, flash } from './effects'
 import { sfx } from './audio'
@@ -166,7 +166,7 @@ function updateWalls(dt: number) {
 // ---------------------------------------------------------------- crystal eruptions
 
 type SpikeState = 'free' | 'warn' | 'up' | 'shatter'
-type Spike = { root: Entity; mark: Entity; state: SpikeState; t: number; pos: Vector3; h: number; drops: boolean; tilt: [number, number] }
+type Spike = { root: Entity; mark: Entity; state: SpikeState; t: number; pos: Vector3; h: number; drops: boolean; tilt: [number, number]; yaw: number }
 const spikes: Spike[] = []
 
 function getSpike(): Spike {
@@ -184,8 +184,32 @@ function getSpike(): Spike {
       spawn({ shape: 'cone', parent: root, pos: v(0.25, 0.3, 0.1), scale: v(0.3, 0.6, 0.3), rBot: 0.5, rTop: 0, euler: [0, 0, -25], m: M.crystalPink })
     }
   }
-  const mark = spawn({ shape: 'cyl', pos: v(0, -30, 0), m: hasModel('rockChunk') ? M.moltenWarn : M.spikeWarn })
-  const s: Spike = { root, mark, state: 'free', t: 0, pos: v(0, 0, 0), h: 1, drops: false, tilt: [0, 0] }
+  // a glowing lava crack opens where the spike will burst through, with embers rising from it
+  const mark = spawn({ pos: v(0, -30, 0) })
+  const crackPlane = spawn({ parent: mark, euler: [90, rand(0, 360), 0], scale: v(1.6, 1.6, 1) })
+  MeshRenderer.setPlane(crackPlane)
+  Material.setPbrMaterial(crackPlane, {
+    texture: Material.Texture.Common({ src: 'assets/textures/lava_pool.png' }),
+    emissiveTexture: Material.Texture.Common({ src: 'assets/textures/lava_pool_glow.png' }),
+    emissiveColor: Color4.create(1, 0.5, 0.15, 1),
+    emissiveIntensity: 3,
+    transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND
+  })
+  ParticleSystem.create(spawn({ parent: mark }), {
+    texture: SPARK_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ADD,
+    rate: 20,
+    lifetime: 0.8,
+    maxParticles: 20,
+    initialSize: { start: 0.12, end: 0.22 },
+    sizeOverTime: { start: 1, end: 0 },
+    initialVelocitySpeed: { start: 1, end: 2.5 },
+    gravity: -2,
+    initialColor: { start: Color4.create(1, 0.7, 0.25, 1), end: Color4.create(1, 0.3, 0.05, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(1, 1, 1, 0) },
+    shape: ParticleSystem.Shape.Sphere({ radius: 0.5 })
+  })
+  const s: Spike = { root, mark, state: 'free', t: 0, pos: v(0, 0, 0), h: 1, drops: false, tilt: [0, 0], yaw: 0 }
   setVisible(root, false)
   setVisible(mark, false)
   spikes.push(s)
@@ -208,9 +232,10 @@ export function crystalEruption(center: Vector3, count: number, radius: number, 
     s.h = height * rand(0.75, 1.2)
     s.drops = drops-- > 0
     s.tilt = [rand(-14, 14), rand(-14, 14)]
+    s.yaw = rand(0, 360)
     const mt = Transform.getMutable(s.mark)
     mt.position = v(s.pos.x, s.pos.y + 0.08, s.pos.z)
-    mt.scale = v(1.6, 0.03, 1.6)
+    mt.scale = v(0.2, 1, 0.2)
     setVisible(s.mark, true)
   }
 }
@@ -221,32 +246,38 @@ function updateSpikes(dt: number) {
     if (s.state === 'free') continue
     s.t -= dt
     if (s.state === 'warn') {
-      const k = 1.2 + Math.abs(Math.sin(G.now * 14)) * 0.5
-      Transform.getMutable(s.mark).scale = v(k, 0.03, k)
+      // the crack widens and throbs as the spike rises underneath
+      const open = Math.min(1, 1 - Math.max(0, s.t) / 1.0)
+      const k = (0.5 + open * 0.8) * (1 + Math.abs(Math.sin(G.now * 14)) * 0.12)
+      Transform.getMutable(s.mark).scale = v(k, 1, k)
       if (s.t <= 0) {
         s.state = 'up'
         s.t = 2.6
         setVisible(s.mark, false)
         setVisible(s.root, true)
-        flash(v(s.pos.x, s.pos.y + 0.8, s.pos.z), 1.6, M.moltenHot, 0.2)
-        burst(v(s.pos.x, s.pos.y + 0.3, s.pos.z), 5, M.rock, 5, 0.25, 6, 0.8)
-        burst(v(s.pos.x, s.pos.y + 0.3, s.pos.z), 3, M.moltenHot, 3, 0.12, 5, 0.6)
+        burst(v(s.pos.x, s.pos.y + 0.3, s.pos.z), 7, M.stoneDark, 6, 0.28, 7, 0.9)
+        burst(v(s.pos.x, s.pos.y + 0.3, s.pos.z), 6, M.moltenHot, 4, 0.12, 6, 0.6)
+        burst(v(s.pos.x, s.pos.y + 0.1, s.pos.z), 5, M.dust, 3, 0.5, 2, 1)
         sfx('smash', 0.45, 1.3)
         if (pt && hdist(pt.position, s.pos) < 1.1 && pt.position.y < s.pos.y + s.h) hurtPlayer('spike', s.pos)
       }
     } else if (s.state === 'up') {
       const age = 2.6 - s.t
-      const k = Math.min(1, age / 0.12)
+      // bursts up past full height, settles; sinks back into the ground at the end
+      const rise = Math.min(1, age / 0.14)
+      const over = age < 0.14 ? rise * 1.25 : 1 + 0.25 * Math.exp(-(age - 0.14) * 10) * Math.cos((age - 0.14) * 30)
+      const sink = s.t < 0.5 ? s.t / 0.5 : 1
       const tr = Transform.getMutable(s.root)
-      tr.position = v(s.pos.x, s.pos.y - 0.1, s.pos.z)
-      tr.rotation = Quaternion.fromEulerDegrees(s.tilt[0], age * 10, s.tilt[1])
-      tr.scale = v(1, Math.max(0.01, s.h * k * (k < 1 ? 1.15 : 1)), 1)
+      tr.position = v(s.pos.x, s.pos.y - 0.1 - (1 - sink) * s.h * 0.9, s.pos.z)
+      tr.rotation = Quaternion.fromEulerDegrees(s.tilt[0], s.yaw, s.tilt[1])
+      const w = 0.9 + s.h * 0.25
+      tr.scale = v(w, Math.max(0.01, s.h * over), w)
       if (s.t <= 0) {
         s.state = 'shatter'
         s.t = 0.01
       }
     } else if (s.state === 'shatter') {
-      burst(v(s.pos.x, s.pos.y + s.h * 0.5, s.pos.z), 7, M.rock, 5, 0.25, 5, 0.9)
+      burst(v(s.pos.x, s.pos.y + 0.3, s.pos.z), 5, M.dust, 2, 0.5, 2, 0.9)
       sfx('smash', 0.35, 1.5)
       if (s.drops) spawnFragment('crystal', s.pos, true)
       s.state = 'free'

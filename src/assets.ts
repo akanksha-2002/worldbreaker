@@ -45,7 +45,8 @@ export const ASSETS = {
   stoneBlock: { src: 'assets/models/stone_block.glb', scale: [1 / 0.6, 1 / 0.4, 1 / 0.3] } as AssetSlot,
   rockChunk: { src: '', // retired: looked like glossy orange shards in-client
     scale: [1 / 0.6, 1 / 0.264, 1 / 0.146] } as AssetSlot,
-  crystalSpike: { src: '', scale: 1 } as AssetSlot,
+  // faceted obsidian spike cluster with molten cracks (tools/make_spike.py): 1 m tall, ~0.9 m wide
+  crystalSpike: { src: 'assets/models/spike.glb', scale: 1 } as AssetSlot,
   // Gauntlets on the native avatar's hands
   gauntletTitan: { src: 'assets/models/gauntlet_titan.glb', scale: 0.8, offset: [0, 0, 0], rotation: [0, 0, 0] } as AssetSlot,
   gauntletVolt: { src: 'assets/models/gauntlet_volt.glb', scale: 0.8, offset: [0, 0, 0], rotation: [0, 0, 0] } as AssetSlot,

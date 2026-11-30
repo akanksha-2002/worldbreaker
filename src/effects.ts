@@ -1,5 +1,5 @@
 // Lightweight scripted visual effects: debris, shock rings, flashes, floating text.
-import { engine, Entity, Transform, TextShape, Billboard, BillboardMode } from '@dcl/sdk/ecs'
+import { engine, Entity, Transform, TextShape, Billboard, BillboardMode, MeshRenderer, Material, MaterialTransparencyMode } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { M, MatDef, applyMat, spawn, setVisible, v, rand, groundHeight } from './util'
 
@@ -45,8 +45,9 @@ export function burst(pos: Vector3, count: number, m: MatDef, speed = 6, size = 
 type Flyer = { e: Entity; from: Vector3; to: () => Vector3; t: number; dur: number; size: number; arc: number }
 const flyers: Flyer[] = []
 
-export function flyInto(from: Vector3, to: () => Vector3, m: MatDef, dur = 1.4, size = 0.7) {
-  const e = spawn({ shape: 'box', pos: from, scale: size, m, euler: [rand(0, 90), rand(0, 90), 0] })
+export function flyInto(from: Vector3, to: () => Vector3, m: MatDef, dur = 1.4, size = 0.7, make?: (e: Entity) => void) {
+  const e = make ? spawn({ pos: from, scale: size, euler: [rand(0, 90), rand(0, 90), 0] }) : spawn({ shape: 'box', pos: from, scale: size, m, euler: [rand(0, 90), rand(0, 90), 0] })
+  if (make) make(e)
   flyers.push({ e, from: v(from.x, from.y, from.z), to, t: 0, dur, size, arc: rand(3, 7) })
 }
 
@@ -138,7 +139,57 @@ export function popup(pos: Vector3, text: string, color: Color4 = Color4.White()
 
 // ---------------------------------------------------------------- update
 
+// ---------------------------------------------------------------- fire shockwaves (textured)
+// A ragged ring of fire racing across the floor, fading as it grows.
+type FireRing = { e: Entity; center: Vector3; r1: number; t: number; dur: number; delay: number; tint: Color4 }
+const fireRings: FireRing[] = []
+const fireRingPool: Entity[] = []
+export function fireRing(center: Vector3, r1: number, dur = 1.2, delay = 0, tint: Color4 = Color4.create(1, 0.55, 0.2, 1)) {
+  let e = fireRingPool.pop()
+  if (!e) {
+    e = spawn({ pos: v(0, -20, 0) })
+    MeshRenderer.setPlane(e)
+  }
+  setVisible(e, false)
+  fireRings.push({ e, center: v(center.x, center.y, center.z), r1, t: -delay, dur, delay, tint })
+}
+function updateFireRings(dt: number) {
+  for (let i = fireRings.length - 1; i >= 0; i--) {
+    const f = fireRings[i]
+    f.t += dt
+    if (f.t < 0) continue
+    const k = Math.min(1, f.t / f.dur)
+    const ease = 1 - Math.pow(1 - k, 2.2)
+    const r = 0.5 + (f.r1 - 0.5) * ease
+    const a = 1 - k * k
+    setVisible(f.e, true)
+    const t = Transform.getMutable(f.e)
+    t.position = v(f.center.x, f.center.y + 0.12 + i * 0.01, f.center.z)
+    t.rotation = Quaternion.fromEulerDegrees(90, f.t * 25, 0)
+    t.scale = v(r * 2, r * 2, 1)
+    Material.setPbrMaterial(f.e, {
+      texture: Material.Texture.Common({ src: 'assets/textures/shock_ring.png' }),
+      emissiveTexture: Material.Texture.Common({ src: 'assets/textures/shock_ring.png' }),
+      albedoColor: Color4.create(f.tint.r, f.tint.g, f.tint.b, a),
+      emissiveColor: Color4.create(f.tint.r, f.tint.g, f.tint.b, 1),
+      emissiveIntensity: 3 * a,
+      transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND
+    })
+    if (k >= 1) {
+      setVisible(f.e, false)
+      Transform.getMutable(f.e).position = v(0, -20, 0)
+      fireRingPool.push(f.e)
+      fireRings.splice(i, 1)
+    }
+  }
+}
+
 export function clearEffects() {
+  for (const f of fireRings) {
+    setVisible(f.e, false)
+    fireRingPool.push(f.e)
+  }
+  fireRings.length = 0
   clearSpikesAndCraters()
   for (const d of debris) {
     d.active = false
@@ -164,6 +215,7 @@ export function clearEffects() {
 }
 
 export function effectsSystem(dt: number) {
+  updateFireRings(dt)
   terrainFxSystem(dt)
   // debris
   for (const d of debris) {

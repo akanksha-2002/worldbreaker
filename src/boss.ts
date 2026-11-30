@@ -1,9 +1,9 @@
 // VORAX, THE WORLD DEVOURER — rig, animation, five attacks, armour, two phases, Extinction Pulse.
-import { engine, Entity, Transform, MeshCollider, GltfContainer, ColliderLayer, Material, MaterialTransparencyMode, ParticleSystem, PBParticleSystem_BlendMode, PBParticleSystem_SimulationSpace } from '@dcl/sdk/ecs'
+import { engine, Entity, Transform, MeshCollider, MeshRenderer, GltfContainer, ColliderLayer, Material, MaterialTransparencyMode, ParticleSystem, PBParticleSystem_BlendMode, PBParticleSystem_SimulationSpace } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { M, MatDef, applyMat, spawn, setVisible, v, rand, pick, hdist, smooth, angleDiff, yawTo, forwardFromYaw, clamp, groundHeight, P, K, ARENA, SPARK_TEX } from './util'
 import { G, CFG, banner, pip, isAirborne, guide } from './state'
-import { burst, flash, flyInto, popup, shockRing, crater, disc } from './effects'
+import { fireRing, burst, flash, flyInto, popup, shockRing, crater, disc } from './effects'
 import { moltenWallLine, crystalEruption, clearHazards } from './hazards'
 import { sfx, music } from './audio'
 import { fireBossProjectile, spawnFragment, setUltimateMissHandler, clearBossProjectiles, hasLiveUltimate } from './combat'
@@ -14,7 +14,6 @@ import { flareCrystals } from './world'
 import { model, playClip, hasModel, VORAX_MODEL_SCALE } from './assets'
 import { setCoreLight, lightFlash, setMood } from './atmosphere'
 import { finaleSideShot, finaleAerial } from './finale'
-import { MeshRenderer } from '@dcl/sdk/ecs'
 import { mat } from './util'
 const CORE_GOLD = mat('#4A0804', { glow: '#FF2A08', ei: 3 }) // the heart: deep red, not a bulb
 const CORE_HOT = mat('#7A1006', { glow: '#FF3A10', ei: 5 })
@@ -201,9 +200,10 @@ function buildRig(): Rig {
   const orbit: Entity[] = []
   for (let i = 0; i < 6; i++) {
     const o = part(pivot, 'box', v(0, 3, 3), MODEL ? 0.45 : 0.6, i % 2 ? M.vArmour : M.vHorn, [rand(0, 90), rand(0, 90), 0], false)
-    if (MODEL && hasModel('rockChunk')) {
+    if (MODEL && hasModel('stoneBlock')) {
       MeshRenderer.deleteFrom(o)
-      model('rockChunk', o)
+      Transform.getMutable(o).scale = v(0.55, 0.55, 0.55)
+      burningRock(o)
     }
     orbit.push(o)
   }
@@ -237,6 +237,7 @@ function buildRig(): Rig {
   if (model1) addChestFurnace(pivot)
   // the old placeholder heart sphere stays hidden on the model (it read as a ball of light)
   if (model1) setVisible(core, false)
+  if (model1) setVisible(mouthGlow, false)
   if (model1) for (let i = 0; i < 2; i++) {
     setVisible(plates[i], false)
     setVisible(plateTrim[i], false)
@@ -325,6 +326,51 @@ function buildJointed(prefix: 'vorax' | 'vorax2', pivot: Entity): Entity {
   // eyes ride on the head
   for (const p of EYE_SPOTS) addEye(head, Vector3.subtract(p, at('head')))
   return holder
+}
+
+// ---------------------------------------------------------------- burning rock (debris, orbit)
+const FLAME_TEX = { src: 'assets/textures/flame.png' }
+/** Turns an (empty) entity into a chunk of the stone block wreathed in flame, trailing embers. */
+function burningRock(e: Entity) {
+  model('stoneBlock', e)
+  const fire = spawn({ parent: e })
+  ParticleSystem.create(fire, {
+    texture: FLAME_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ALPHA,
+    simulationSpace: PBParticleSystem_SimulationSpace.PSS_WORLD,
+    rate: 26,
+    lifetime: 0.5,
+    maxParticles: 20,
+    initialSize: { start: 0.5, end: 0.8 },
+    sizeOverTime: { start: 1, end: 0.2 },
+    initialVelocitySpeed: { start: 0.5, end: 1.5 },
+    gravity: -3,
+    initialColor: { start: Color4.create(1, 0.85, 0.7, 1), end: Color4.create(1, 0.55, 0.4, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(0.8, 0.2, 0.05, 0) },
+    shape: ParticleSystem.Shape.Sphere({ radius: 0.4 })
+  })
+}
+
+/** A column of embers and smoke boiling up from the ground for a few seconds. */
+function emberPillar(at: Vector3, dur: number) {
+  const e = engine.addEntity()
+  Transform.create(e, { position: v(at.x, 0.5, at.z) })
+  ParticleSystem.create(e, {
+    texture: SPARK_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ADD,
+    rate: 220,
+    lifetime: 2.2,
+    maxParticles: 400,
+    initialSize: { start: 0.2, end: 0.45 },
+    sizeOverTime: { start: 1, end: 0 },
+    initialVelocitySpeed: { start: 4, end: 11 },
+    gravity: -2,
+    initialColor: { start: Color4.create(1, 0.6, 0.2, 1), end: Color4.create(1, 0.2, 0.05, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(0.6, 0.05, 0, 0) },
+    shape: ParticleSystem.Shape.Cone({ angle: 25, radius: 3 })
+  })
+  delayed.push({ t: dur, fn: () => (ParticleSystem.getMutable(e).rate = 0) })
+  delayed.push({ t: dur + 2.5, fn: () => engine.removeEntity(e) })
 }
 
 // ---------------------------------------------------------------- death: shatter into pieces, then dust
@@ -683,8 +729,8 @@ function dealDamage(n: number, at: Vector3, label?: string) {
     setClip('hit')
   }
   sfx('impact', 1, n >= 25 ? 0.8 : 1)
-  flash(at, 3.5, M.vCoreHot, 0.3)
-  burst(at, 12, M.vHorn, 7, 0.4, 6)
+  if (!MODEL) flash(at, 3.5, M.vCoreHot, 0.3)
+  burst(at, 12, MODEL ? M.moltenHot : M.vHorn, 7, MODEL ? 0.22 : 0.4, 6)
   burst(at, 6, M.crystalGold, 9, 0.25, 7, 0.8)
   popup(v(at.x, at.y + 1.5, at.z), label ? `${label} -${dealt}` : `-${dealt}`, Color4.fromHexString(n >= 25 ? '#FFE066' : '#FFFFFF'), n >= 25 ? 6 : 4.5)
   if (G.bossHp <= floor && dealt > 0) {
@@ -703,7 +749,8 @@ export function bossTakeHit(h: Hit) {
   if (h.kind === 'ultimate') {
     const c = bossCorePos()
     sfx('impact', 1, 0.6)
-    flash(c, 8, M.vCoreHot, 0.5)
+    if (!MODEL) flash(c, 8, M.vCoreHot, 0.5)
+    else fireRing(v(c.x, 0, c.z), 14, 0.9)
     popup(v(c.x, c.y + 2, c.z), `HEART -${G.bossHp}`, Color4.fromHexString('#FFE066'), 7, 1.6)
     G.lastBossDamageAt = G.now
     startDying()
@@ -988,7 +1035,7 @@ function actAttack(a: Attack) {
     }
     case 'cannon':
       fireBossProjectile('big', mouthPos())
-      flash(mouthPos(), 3, M.projBig, 0.25)
+      if (!MODEL) flash(mouthPos(), 3, M.projBig, 0.25)
       B.jawTarget = 10
       B.recoil = 0.8
       B.sinceCannon = 0
@@ -1077,7 +1124,7 @@ function updateAttack(dt: number) {
     }
     if (a === 'cannon') {
       B.mouth = Math.min(1.8, B.mouth + dt * 1.1)
-      if (G.now - B.lastFx > 0.1) {
+      if (!MODEL && G.now - B.lastFx > 0.1) {
         B.lastFx = G.now
         const mp = mouthPos()
         const ang = rand(0, Math.PI * 2)
@@ -1107,7 +1154,8 @@ function updateAttack(dt: number) {
         B.shake = 1.2
         burst(v(at.x, at.y + 0.5, at.z), 18, M.rock, 10, 0.55, 9)
         burst(v(at.x, at.y + 0.3, at.z), 8, M.dust, 7, 0.6, 3, 1)
-        flash(v(at.x, at.y + 0.5, at.z), 6, M.shock, 0.3)
+        if (MODEL) fireRing(v(at.x, at.y, at.z), 5 * B.scale, 0.6)
+        else flash(v(at.x, at.y + 0.5, at.z), 6, M.shock, 0.3)
         lightFlash(at, G.phase === 2 ? Color3.create(1, 0.35, 0.1) : Color3.create(1, 0.7, 0.4), 90000, 0.45)
         crater(at, 2.2 * B.scale, 4.5)
         if (pt && hdist(pp, at) < 5 * B.scale && !isAirborne()) hurtPlayer('slam', at)
@@ -1243,7 +1291,8 @@ function updateTransition(dt: number) {
     for (let i = 0; i < 12; i++) {
       const a = rand(0, Math.PI * 2)
       const r = rand(7, 14)
-      flyInto(v(B.pos.x + Math.cos(a) * r, 0.5, B.pos.z + Math.sin(a) * r), core, i % 2 ? M.rock : M.crystalPink, rand(1.1, 1.8), rand(0.6, 1.1))
+      if (MODEL && hasModel('stoneBlock')) flyInto(v(B.pos.x + Math.cos(a) * r, 0.5, B.pos.z + Math.sin(a) * r), core, M.rock, rand(1.1, 1.8), rand(0.9, 1.4), burningRock)
+      else flyInto(v(B.pos.x + Math.cos(a) * r, 0.5, B.pos.z + Math.sin(a) * r), core, i % 2 ? M.rock : M.crystalPink, rand(1.1, 1.8), rand(0.6, 1.1))
     }
     absorbAll(core)
     crushAround(B.pos, 12)
@@ -1270,9 +1319,21 @@ function updateTransition(dt: number) {
     for (const e of R.eyes) applyMat(e, M.vEyeAngry)
     for (const h of R.hornParts) applyMat(h, M.vHornHot)
     for (const o of R.orbit) setVisible(o, true) // floating rock debris torn loose by his energy
-    flash(core(), 12, M.moltenHot, 0.6)
-    burst(core(), 24, M.moltenHot, 12, 0.35, 10, 1.6)
-    shockRing(v(B.pos.x, 0, B.pos.z), 2, 24, 1.1, M.trailViolet, 0.7, 1.2)
+    if (MODEL) {
+      // three ragged rings of fire tear across the arena, a pillar of embers, a red flash
+      const c0 = v(B.pos.x, 0, B.pos.z)
+      fireRing(c0, 26, 1.1, 0, Color4.create(1, 0.45, 0.15, 1))
+      fireRing(c0, 36, 1.5, 0.25, Color4.create(1, 0.28, 0.08, 1))
+      fireRing(c0, 46, 1.9, 0.5, Color4.create(0.9, 0.15, 0.05, 1))
+      lightFlash(core(), Color3.create(1, 0.25, 0.05), 140000, 1.2)
+      emberPillar(c0, 2.5)
+      burst(core(), 18, M.moltenHot, 12, 0.2, 10, 1.4)
+      burst(v(B.pos.x, 0.5, B.pos.z), 14, M.dust, 9, 0.7, 3, 1.4)
+    } else {
+      flash(core(), 12, M.moltenHot, 0.6)
+      burst(core(), 24, M.moltenHot, 12, 0.35, 10, 1.6)
+      shockRing(v(B.pos.x, 0, B.pos.z), 2, 24, 1.1, M.trailViolet, 0.7, 1.2)
+    }
     crystalEruption(v(B.pos.x, 0, B.pos.z), 12, 7 * B.scale, { warn: 0.3, height: 3, drops: 2 })
     music('phase2')
   }
@@ -1413,7 +1474,165 @@ function startDying() {
   if (onVictory) onVictory()
 }
 
+// ---------------------------------------------------------------- death: rays of light (Ender-dragon style)
+// He rises, trembling; shafts of light burst out of his chest one by one, spinning slowly and
+// growing longer and brighter, until he is consumed in a final flare and is gone.
+type Ray = { e: Entity; inner: Entity; dir: Quaternion; len: number; w: number; born: number; seed: number }
+let rays: Ray[] = []
+let rayRoot: Entity | null = null
+let raySparks: Entity | null = null
+let rayT = -1
+const RAY_OUTER = (a: number) => ({
+  texture: Material.Texture.Common({ src: 'assets/textures/beam.png' }),
+  emissiveTexture: Material.Texture.Common({ src: 'assets/textures/beam.png' }),
+  albedoColor: Color4.create(1, 0.82, 0.45, a),
+  emissiveColor: Color4.create(1, 0.75, 0.35, 1),
+  emissiveIntensity: 4 * a + 0.5,
+  transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND
+})
+const RAY_INNER = (a: number) => ({
+  texture: Material.Texture.Common({ src: 'assets/textures/beam.png' }),
+  emissiveTexture: Material.Texture.Common({ src: 'assets/textures/beam.png' }),
+  albedoColor: Color4.create(1, 0.98, 0.9, a),
+  emissiveColor: Color4.create(1, 0.95, 0.85, 1),
+  emissiveIntensity: 7 * a + 0.5,
+  transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND
+})
+
+function startRays() {
+  rayT = 0
+  rayRoot = engine.addEntity()
+  Transform.create(rayRoot, { position: bossCorePos() })
+  // golden motes boiling off his body, drawn upwards
+  raySparks = engine.addEntity()
+  Transform.create(raySparks, { position: v(B.pos.x, 4, B.pos.z) })
+  ParticleSystem.create(raySparks, {
+    texture: SPARK_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ADD,
+    rate: 90,
+    lifetime: 2.5,
+    maxParticles: 260,
+    initialSize: { start: 0.12, end: 0.3 },
+    sizeOverTime: { start: 1, end: 0 },
+    initialVelocitySpeed: { start: 1, end: 3.5 },
+    gravity: -2.5,
+    initialColor: { start: Color4.create(1, 0.95, 0.7, 1), end: Color4.create(1, 0.7, 0.3, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(1, 0.8, 0.4, 0) },
+    shape: ParticleSystem.Shape.Box({ size: v(10, 7, 10) })
+  })
+}
+
+function addRay() {
+  if (!rayRoot) return
+  // spread over the whole sphere, favouring outward and upward directions
+  const yaw = rand(0, 360)
+  const pitch = rand(-80, 70)
+  const dir = Quaternion.fromEulerDegrees(pitch - 90, yaw, 0) // cylinder axis (+Y) -> this direction
+  const holder = spawn({ parent: rayRoot, rot: dir })
+  const e = spawn({ parent: holder })
+  MeshRenderer.setCylinder(e, 0.5, 0.12)
+  Material.setPbrMaterial(e, RAY_OUTER(0.5))
+  const inner = spawn({ parent: holder })
+  MeshRenderer.setCylinder(inner, 0.5, 0.05)
+  Material.setPbrMaterial(inner, RAY_INNER(0.8))
+  rays.push({ e, inner, dir, len: rand(22, 45), w: rand(0.5, 1.4), born: rayT, seed: rand(0, 10) })
+  sfx('perfect', 0.25, rand(0.5, 0.8))
+}
+
+function updateRays(dt: number, climax: number, vanish: number) {
+  if (rayT < 0 || !rayRoot) return
+  rayT += dt
+  const rt = Transform.getMutable(rayRoot)
+  rt.position = bossCorePos()
+  rt.rotation = Quaternion.fromEulerDegrees(0, rayT * 22, 0)
+  for (const r of rays) {
+    const age = rayT - r.born
+    const grow = 1 - Math.pow(1 - Math.min(1, age / 0.35), 3)
+    const flick = 0.75 + 0.25 * Math.sin(rayT * 23 + r.seed * 7) * Math.sin(rayT * 11 + r.seed)
+    const len = r.len * grow * (1 + climax * 0.6) * (1 - vanish)
+    const w = r.w * flick * (1 + climax * 1.8) * (1 - vanish * 0.7)
+    for (const [e, k] of [
+      [r.e, 1],
+      [r.inner, 0.4]
+    ] as [Entity, number][]) {
+      const t = Transform.getMutable(e)
+      t.position = v(0, len / 2, 0)
+      t.scale = v(w * k, Math.max(0.01, len), w * k)
+    }
+  }
+}
+
+function clearRays() {
+  if (rayRoot) engine.removeEntityWithChildren(rayRoot)
+  if (raySparks) engine.removeEntity(raySparks)
+  rayRoot = null
+  raySparks = null
+  rays = []
+  rayT = -1
+}
+
+function updateDyingRays(dt: number) {
+  B.t += dt
+  const t = B.t
+  if (B.stage === 0) {
+    B.stage = 1
+    music(null)
+    setClip('death')
+    B.pitchTarget = -12 // head thrown back
+    B.headPitchTarget = -25
+    for (const e of eyeEnts) applyMat(e, M.white)
+    finaleSideShot(B.pos, B.yaw, 4.5 * B.scale)
+    sfx('roar_big', 1, 0.7) // his last, long roar
+    sfx('pulse_charge', 0.9, 0.7)
+    startRays()
+    nextRay = 0.35
+  }
+  // rises off the ground and trembles harder and harder
+  B.y = Math.min(3.2, t * 0.75)
+  B.shake = Math.min(1.6, 0.3 + t * 0.3)
+  // rays erupt faster and faster
+  if (t < 4.2 && t > nextRay) {
+    addRay()
+    if (rays.length % 3 === 0) addRay()
+    nextRay = t + Math.max(0.07, 0.45 - t * 0.1)
+  }
+  if (Math.floor(t * 4) !== Math.floor((t - dt) * 4)) lightFlash(bossCorePos(), Color3.create(1, 0.85, 0.55), 30000 + t * 20000, 0.3)
+  const climax = Math.max(0, Math.min(1, (t - 4.2) / 0.5))
+  const vanish = Math.max(0, Math.min(1, (t - 4.9) / 0.6))
+  updateRays(dt, climax, vanish)
+  if (B.stage === 1 && t > 4.2) {
+    B.stage = 2
+    sfx('explosion', 1, 0.75)
+    sfx('perfect', 0.9, 0.6)
+    G.flashWhite = 0.55
+    lightFlash(bossCorePos(), Color3.create(1, 0.92, 0.75), 160000, 1.4)
+  }
+  // consumed by the light: he shrinks away to nothing inside the flare
+  if (t > 4.4) {
+    const k = Math.max(0, 1 - (t - 4.4) / 0.6)
+    B.scale = B.scaleTarget = Math.max(0.001, PHASE2_SCALE * k * k)
+  }
+  if (B.stage === 2 && t > 5.0) {
+    B.stage = 3
+    for (const r of [30, 44]) fireRing(v(B.pos.x, 0, B.pos.z), r, 1.6, r === 44 ? 0.2 : 0, Color4.create(1, 0.85, 0.5, 1))
+    burst(bossCorePos(), 30, M.crystalGold, 14, 0.2, 10, 2)
+  }
+  if (B.stage === 3 && t > 5.6) {
+    clearRays()
+    B.y = -40
+    Transform.getMutable(R.root).position = v(B.pos.x, -40, B.pos.z)
+    B.state = 'gone'
+    finaleAerial()
+    if (onRestore) onRestore()
+  }
+}
+let nextRay = 0
+
 function updateDying(dt: number) {
+  if (MODEL) {
+    updateDyingRays(dt)
+    return
+  }
   B.t += dt
   if (B.stage === 0) {
     B.stage = 1
@@ -1539,6 +1758,7 @@ export function resetBoss() {
     applyMat(h, M.vHorn)
   }
   resetShatter()
+  clearRays()
   if (R.model1) setVisible(R.model1, true)
   if (R.model2) setVisible(R.model2, false)
   for (const o of R.orbit) setVisible(o, !MODEL)
@@ -1704,10 +1924,14 @@ function animate(dt: number) {
   Transform.getMutable(R.mouthGlow).scale = v(m, m, m)
   for (const h of R.horns) Transform.getMutable(h).scale = v(B.hornScale, B.hornScale, B.hornScale)
   for (let i = 0; i < R.orbit.length; i++) {
-    const a = G.now * 0.9 + (i * Math.PI * 2) / R.orbit.length
+    // a churning storm of burning rock: two tilted orbits, breathing radius, tumbling
+    const dir = i % 2 ? 1 : -1
+    const a = G.now * (0.9 + (i % 3) * 0.25) * dir + (i * Math.PI * 2) / R.orbit.length
+    const rr = GEO.orbit.r * (1 + 0.25 * Math.sin(G.now * 1.7 + i * 1.3))
+    const tilt = (i % 2 ? 0.45 : -0.35) * Math.sin(a)
     const tr = Transform.getMutable(R.orbit[i])
-    tr.position = v(Math.cos(a) * GEO.orbit.r, GEO.orbit.y + Math.sin(G.now * 2 + i) * 0.5, GEO.orbit.z + Math.sin(a) * GEO.orbit.r)
-    tr.rotation = Quaternion.fromEulerDegrees(G.now * 40 + i * 30, G.now * 60, 0)
+    tr.position = v(Math.cos(a) * rr, GEO.orbit.y + tilt * rr + Math.sin(G.now * 2.6 + i) * 0.35, GEO.orbit.z + Math.sin(a) * rr)
+    tr.rotation = Quaternion.fromEulerDegrees(G.now * (90 + i * 25), G.now * (120 - i * 15), G.now * 70)
   }
   const cs = 2.2 * (1 + Math.sin(G.now * (G.coreExposed ? 8 : 3)) * (G.coreExposed ? 0.12 : 0.05))
   Transform.getMutable(R.core).scale = v(cs, cs, cs)
