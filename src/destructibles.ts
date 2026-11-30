@@ -1,5 +1,5 @@
 // Breakable environment (rocks, crystals, pillars, shortcut walls, energy containers) and pickups.
-import { engine, Entity, Transform, MeshCollider, MeshRenderer, ParticleSystem, PBParticleSystem_BlendMode, PBParticleSystem_SimulationSpace } from '@dcl/sdk/ecs'
+import { engine, Entity, Transform, MeshCollider, MeshRenderer, GltfContainer, ColliderLayer, ParticleSystem, PBParticleSystem_BlendMode, PBParticleSystem_SimulationSpace } from '@dcl/sdk/ecs'
 import { Quaternion, Vector3 } from '@dcl/sdk/math'
 import { M, MatDef, mat, SPARK_TEX, spawn, setVisible, v, rand, hdist, groundHeight, ARENA, ARENA_CENTER, stoneChunk } from './util'
 import { G, addEnergy, CFG, pip, SPAWN } from './state'
@@ -7,7 +7,7 @@ import { burst, flash, popup } from './effects'
 import { sfx } from './audio'
 import { spawnFragment } from './combat'
 import { Color4 } from '@dcl/sdk/math'
-import { hasModel, model } from './assets'
+import { hasModel, model, ASSETS } from './assets'
 
 export type DKind = 'rock' | 'crystal' | 'pillar' | 'wall' | 'container'
 
@@ -16,6 +16,8 @@ type Destructible = {
   root: Entity
   colliders: Entity[]
   rubble: Entity
+  bodyModels: Entity[] // outcrop stones: unloaded while broken
+  rubbleModels: Entity[] // GLBs only attached while broken (saves ~360k idle triangles)
   pos: Vector3
   radius: number
   maxHp: number
@@ -69,6 +71,7 @@ function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 
   const y = opts.y ?? groundHeight(x, z)
   const root = spawn({ pos: v(x, y, z), euler: [0, opts.yaw ?? rand(0, 360), 0] })
   const colliders: Entity[] = []
+  const bodyModels: Entity[] = []
   const useModel = hasModel(kind)
   let radius = 1.2
   let hp = 1
@@ -87,7 +90,8 @@ function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 
       if (hasModel('stoneBlock')) {
         const k = (big ? 2.1 : rand(1.2, 1.6)) * sz
         const h = spawn({ parent: root, pos: v(Math.cos(a) * rr, (big ? 0.55 : 0.3) * sz, Math.sin(a) * rr), euler: [rand(-20, 20), rand(0, 360), rand(-25, 25)], scale: v(k, k, k) })
-        model('stoneBlock', h)
+        const bm = model('stoneBlock', h)
+        if (bm) bodyModels.push(bm)
       } else
         stoneChunk({
           parent: root,
@@ -139,11 +143,16 @@ function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 
     model(kind, root)
   }
   const rubble = spawn({ parent: root })
+  const rubbleModels: Entity[] = []
   for (let i = 0; i < (hasModel('stoneBlock') ? 3 : 4); i++) {
     if (hasModel('stoneBlock')) {
       const k = rand(0.45, 0.7)
       const h = spawn({ parent: rubble, pos: v(rand(-radius, radius) * 0.7, 0.1, rand(-radius, radius) * 0.7), euler: [rand(-20, 20), rand(0, 360), rand(-20, 20)], scale: v(k, k * 0.6, k) })
-      model('stoneBlock', h)
+      const rm = model('stoneBlock', h)
+      if (rm) {
+        GltfContainer.deleteFrom(rm)
+        rubbleModels.push(rm)
+      }
     } else spawn({ shape: 'box', parent: rubble, pos: v(rand(-radius, radius), 0.15, rand(-radius, radius)), scale: v(rand(0.3, 0.7), rand(0.15, 0.35), rand(0.3, 0.6)), euler: [0, rand(0, 90), 0], m: rubbleM })
   }
   setVisible(rubble, false)
@@ -155,6 +164,8 @@ function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 
     root,
     colliders,
     rubble,
+    rubbleModels,
+    bodyModels,
     pos: v(x, y, z),
     radius,
     maxHp: hp,
@@ -215,6 +226,7 @@ function breakIt(d: Destructible, byBoss = false) {
   // hide everything under root except rubble: hide root's visual children by moving them into rubble state
   setChildrenVisible(d, false)
   setVisible(d.rubble, true)
+  showRubble(d, true)
   const center = v(d.pos.x, d.pos.y + 1, d.pos.z)
   const m = d.kind === 'crystal' ? M.crystalCyan : d.kind === 'container' ? M.gold : d.kind === 'rock' ? M.rock : M.ruin
   burst(center, d.kind === 'wall' || d.kind === 'pillar' ? 12 : 8, m, 6, 0.4, 7)
@@ -234,6 +246,17 @@ function breakIt(d: Destructible, byBoss = false) {
   d.regrowAt = d.kind === 'rock' || d.kind === 'crystal' ? G.now + 12 : 0
 }
 
+function showRubble(d: Destructible, on: boolean) {
+  for (const e of d.bodyModels) {
+    if (!on) GltfContainer.createOrReplace(e, { src: ASSETS.stoneBlock.src, visibleMeshesCollisionMask: ColliderLayer.CL_NONE, invisibleMeshesCollisionMask: ColliderLayer.CL_NONE })
+    else GltfContainer.deleteFrom(e)
+  }
+  for (const e of d.rubbleModels) {
+    if (on) GltfContainer.createOrReplace(e, { src: ASSETS.stoneBlock.src, visibleMeshesCollisionMask: ColliderLayer.CL_NONE, invisibleMeshesCollisionMask: ColliderLayer.CL_NONE })
+    else GltfContainer.deleteFrom(e)
+  }
+}
+
 // visibility of everything under root (root itself is an empty transform)
 function setChildrenVisible(d: Destructible, visible: boolean) {
   for (const e of d.parts) setVisible(e, visible)
@@ -244,6 +267,7 @@ function restore(d: Destructible) {
   d.hp = d.maxHp
   setChildrenVisible(d, true)
   setVisible(d.rubble, false)
+  showRubble(d, false)
   for (const c of d.colliders) {
     if (d.kind === 'pillar') MeshCollider.setCylinder(c)
     else if (d.kind === 'rock') MeshCollider.setSphere(c)
