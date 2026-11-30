@@ -50,7 +50,7 @@ You have 6 hearts, and the phase change restores one. If you lose, press **E** t
 
 ## Art
 
-The game uses the team's original GLB models: Vorax (two forms), the Genesis Sanctuary battlefield, the Titan and Volt gauntlets, the rolling magma ball, the molten wall, the molten pool and the jade floor texture. [ASSETS.md](ASSETS.md) covers which supplied file is which, how each was optimized (about 270k triangles each before, 24k for Vorax after) and how each is fitted.
+The game uses Akanksha's original GLB models: Vorax (two forms), the Genesis Sanctuary battlefield, the Titan and Volt gauntlets, the rolling magma ball, the molten wall, the molten pool and the jade floor texture. [ASSETS.md](ASSETS.md) covers which supplied file is which, how each was optimized (about 270k triangles each before, 24k for Vorax after) and how each is fitted.
 
 **About Moki:** Decentraland can't replace a player's avatar with a custom animated character. The supplied Moki model is also unrigged, so it would slide around without walking. Instead, players keep their own avatar and **wear the Titan and Volt gauntlets** on both hands, which swap when you change form. Moki's optimized model is kept in `art/moki.glb`.
 
@@ -99,9 +99,9 @@ tools/
 
 ## Credits
 
-- **Design:** WORLDBREAKER team: *add every creator's name here before submitting*
-- **Code:** written for this jam with AI-assisted development (allowed by the jam rules)
-- **3D art:** original models created by the WORLDBREAKER team with AI-assisted generation (*name the tools used, e.g. Meshy / Aholo*), then optimized for Decentraland. Effects and HUD are built in code.
+- **Created by:** Akanksha (game design, direction and 3D art)
+- **Code:** written for this jam with AI-assisted development using Claude (allowed by the jam rules)
+- **3D art:** original models created by Akanksha with AI-assisted generation, then optimized for Decentraland. Effects and HUD are built in code.
 - **Music** (from [Pixabay](https://pixabay.com/music/), Pixabay Content License; trimmed and loudness-matched):
   - Phase I: *Final Battle (Epic Orchestral Action Background Music)* by **mumarmds** (Pixabay #361154)
   - Phase II: *Intense* by **nastelbom** (Pixabay #453507)
