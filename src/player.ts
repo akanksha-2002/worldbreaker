@@ -334,8 +334,6 @@ function releaseE() {
   const held = G.now - eHold
   eHold = -1
   throwCarried(held >= 0.6)
-  if (held >= 0.6) sfx('moki_heavy', 0.8)
-  else sfx('moki_hup', 0.6, 0.95 + Math.random() * 0.1)
   mokiPunch()
   if (held >= 0.6) for (const h of hands) handFx(h.fx, G.form)
 }
@@ -349,7 +347,6 @@ function selectForm(f: Form) {
 /** Titan ground pound (jump, then click): a shockwave that rips up chunks and staggers Vorax. */
 function groundPound() {
   mokiPunch()
-  sfx('moki_heavy', 0.85)
   const p = Transform.get(engine.PlayerEntity).position
   const g = groundHeight(p.x, p.z)
   const at = v(p.x, g, p.z)
@@ -400,7 +397,6 @@ function primary() {
     }
     G.smashCd = CFG.smashCooldown
     mokiPunch()
-    if (Math.random() < 0.6) sfx('moki_hup', 0.5, 0.95 + Math.random() * 0.12) // not every punch, so it doesn't nag
     const front = Vector3.add(p, Vector3.scale(Vector3.rotate(Vector3.Forward(), pt.rotation), 1.2))
     const hitBoss = bossSmash(p)
     const hitObj = smashAt(front, 2.4) || smashAt(p, 1.8)
