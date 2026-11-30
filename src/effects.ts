@@ -78,6 +78,9 @@ export function shockRing(
   height = 0.6,
   onUpdate?: (r: number) => void
 ) {
+  const tint = m.e ? Color4.create(m.e.r, m.e.g, m.e.b, 1) : Color4.create(m.c.r, m.c.g, m.c.b, 1)
+  fireRing(center, Math.max(r1, 0.6), dur, 0, tint, r0, true)
+  if (!onUpdate) return // cosmetic: the textured ring is the whole effect
   const parts = ringPool.pop() ?? []
   if (parts.length === 0) {
     for (let i = 0; i < SEGMENTS; i++) parts.push(spawn({ shape: 'box', pos: v(0, -20, 0) }))
@@ -141,17 +144,19 @@ export function popup(pos: Vector3, text: string, color: Color4 = Color4.White()
 
 // ---------------------------------------------------------------- fire shockwaves (textured)
 // A ragged ring of fire racing across the floor, fading as it grows.
-type FireRing = { e: Entity; center: Vector3; r1: number; t: number; dur: number; delay: number; tint: Color4 }
+type FireRing = { e: Entity; center: Vector3; r0: number; r1: number; t: number; dur: number; delay: number; tint: Color4; tex: string; linear: boolean }
 const fireRings: FireRing[] = []
 const fireRingPool: Entity[] = []
-export function fireRing(center: Vector3, r1: number, dur = 1.2, delay = 0, tint: Color4 = Color4.create(1, 0.55, 0.2, 1)) {
+export function fireRing(center: Vector3, r1: number, dur = 1.2, delay = 0, tint: Color4 = Color4.create(1, 0.55, 0.2, 1), r0 = 0.5, linear = false) {
   let e = fireRingPool.pop()
   if (!e) {
     e = spawn({ pos: v(0, -20, 0) })
     MeshRenderer.setPlane(e)
   }
   setVisible(e, false)
-  fireRings.push({ e, center: v(center.x, center.y, center.z), r1, t: -delay, dur, delay, tint })
+  // warm tints use the fiery texture; cool ones (Volt) use the white version so the colour stays clean
+  const tex = tint.b > tint.r ? 'assets/textures/shock_ring_w.png' : 'assets/textures/shock_ring.png'
+  fireRings.push({ e, center: v(center.x, center.y, center.z), r0, r1, t: -delay, dur, delay, tint, tex, linear })
 }
 function updateFireRings(dt: number) {
   for (let i = fireRings.length - 1; i >= 0; i--) {
@@ -159,8 +164,8 @@ function updateFireRings(dt: number) {
     f.t += dt
     if (f.t < 0) continue
     const k = Math.min(1, f.t / f.dur)
-    const ease = 1 - Math.pow(1 - k, 2.2)
-    const r = 0.5 + (f.r1 - 0.5) * ease
+    const ease = f.linear ? k : 1 - Math.pow(1 - k, 2.2)
+    const r = f.r0 + (f.r1 - f.r0) * ease
     const a = 1 - k * k
     setVisible(f.e, true)
     const t = Transform.getMutable(f.e)
@@ -168,8 +173,8 @@ function updateFireRings(dt: number) {
     t.rotation = Quaternion.fromEulerDegrees(90, f.t * 25, 0)
     t.scale = v(r * 2, r * 2, 1)
     Material.setPbrMaterial(f.e, {
-      texture: Material.Texture.Common({ src: 'assets/textures/shock_ring.png' }),
-      emissiveTexture: Material.Texture.Common({ src: 'assets/textures/shock_ring.png' }),
+      texture: Material.Texture.Common({ src: f.tex }),
+      emissiveTexture: Material.Texture.Common({ src: f.tex }),
       albedoColor: Color4.create(f.tint.r, f.tint.g, f.tint.b, a),
       emissiveColor: Color4.create(f.tint.r, f.tint.g, f.tint.b, 1),
       emissiveIntensity: 3 * a,

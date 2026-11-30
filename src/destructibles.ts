@@ -79,7 +79,7 @@ function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 
     const c = spawn({ parent: root, pos: v(0, 0.7 * sz, 0), scale: v(2.3 * sz, 1.5 * sz, 2.3 * sz), collider: true })
     MeshCollider.setSphere(c)
     colliders.push(c)
-    const n = 3 + Math.floor(rand(0, 2))
+    const n = 2 + Math.floor(rand(0, 2))
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + rand(-0.4, 0.4)
       const rr = i === 0 ? 0 : 0.6 * sz
@@ -181,11 +181,11 @@ export function buildDestructibles() {
     { x: ARENA_CENTER.x, z: ARENA_CENTER.z, r: 5 } // the centre medallion
   ]
   let tries = 0
-  while (spots.length < 46 && tries++ < 6000) {
+  while (spots.length < 40 && tries++ < 6000) {
     const x = ARENA.minX + 3 + rnd() * (ARENA.maxX - ARENA.minX - 6)
     const z = ARENA.minZ + 3 + rnd() * (ARENA.maxZ - ARENA.minZ - 6)
     if (keepClear.some((k) => Math.hypot(x - k.x, z - k.z) < k.r)) continue
-    if (spots.some((s) => Math.hypot(x - s.x, z - s.z) < 5.3)) continue
+    if (spots.some((s) => Math.hypot(x - s.x, z - s.z) < 5.5)) continue
     spots.push({ x, z })
   }
   spots.forEach((s, i) => {
@@ -193,7 +193,7 @@ export function buildDestructibles() {
   })
   // loose scree scattered between them (decoration only)
   {
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 16; i++) {
       const x = ARENA.minX + 1 + rnd() * (ARENA.maxX - ARENA.minX - 2)
       const z = ARENA.minZ + 1 + rnd() * (ARENA.maxZ - ARENA.minZ - 2)
       if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 3) continue

@@ -71,13 +71,9 @@ function point(pos: Vector3, color: Color3, intensity: number, range: number): E
 
 export function buildLights() {
   const A = ARENA
-  for (const [x, z] of [
-    [A.minX - 0.9, A.minZ - 0.9],
-    [A.maxX + 0.9, A.minZ - 0.9],
-    [A.minX - 0.9, A.maxZ + 0.9],
-    [A.maxX + 0.9, A.maxZ + 0.9]
-  ])
-    point(v(x, 8.6, z), Color3.create(1, 0.4, 0.15), 8000, 15)
+  // (corner brazier lights removed for performance: every dynamic light adds a pass on the
+  // objects it touches; the heart, ball and flash lights are the ones that matter in play)
+  void A
   coreLight = point(v(0, -40, 0), Color3.create(1, 0.12, 0.04), 2500, 5)
   flashLight = point(v(0, -40, 0), Color3.create(1, 0.6, 0.3), 0, 22)
   ballLight = point(v(0, -40, 0), Color3.create(1, 0.3, 0.06), 12000, 9)

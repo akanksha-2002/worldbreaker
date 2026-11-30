@@ -203,7 +203,7 @@ function buildRig(): Rig {
     if (MODEL && hasModel('stoneBlock')) {
       MeshRenderer.deleteFrom(o)
       Transform.getMutable(o).scale = v(0.55, 0.55, 0.55)
-      burningRock(o)
+      burningRock(o, false) // just the flames (no stone)
     }
     orbit.push(o)
   }
@@ -331,8 +331,8 @@ function buildJointed(prefix: 'vorax' | 'vorax2', pivot: Entity): Entity {
 // ---------------------------------------------------------------- burning rock (debris, orbit)
 const FLAME_TEX = { src: 'assets/textures/flame.png' }
 /** Turns an (empty) entity into a chunk of the stone block wreathed in flame, trailing embers. */
-function burningRock(e: Entity) {
-  model('stoneBlock', e)
+function burningRock(e: Entity, withRock = true) {
+  if (withRock) model('stoneBlock', e)
   const fire = spawn({ parent: e })
   ParticleSystem.create(fire, {
     texture: FLAME_TEX,
@@ -1607,18 +1607,20 @@ function updateDyingRays(dt: number) {
     G.flashWhite = 0.55
     lightFlash(bossCorePos(), Color3.create(1, 0.92, 0.75), 160000, 1.4)
   }
-  // consumed by the light: he shrinks away to nothing inside the flare
-  if (t > 4.4) {
-    const k = Math.max(0, 1 - (t - 4.4) / 0.6)
-    B.scale = B.scaleTarget = Math.max(0.001, PHASE2_SCALE * k * k)
+  // the light tears him apart: he bursts into tumbling chunks of rock that crumble to dust
+  if (B.stage === 2 && t > 4.45 && !shattered) {
+    shattered = true
+    explodeIntoPieces()
   }
+  updatePieces(dt)
   if (B.stage === 2 && t > 5.0) {
     B.stage = 3
     for (const r of [30, 44]) fireRing(v(B.pos.x, 0, B.pos.z), r, 1.6, r === 44 ? 0.2 : 0, Color4.create(1, 0.85, 0.5, 1))
     burst(bossCorePos(), 30, M.crystalGold, 14, 0.2, 10, 2)
   }
-  if (B.stage === 3 && t > 5.6) {
+  if (B.stage === 3 && t > 6.6) {
     clearRays()
+    clearPieces()
     B.y = -40
     Transform.getMutable(R.root).position = v(B.pos.x, -40, B.pos.z)
     B.state = 'gone'
@@ -1627,6 +1629,65 @@ function updateDyingRays(dt: number) {
   }
 }
 let nextRay = 0
+let shattered = false
+
+type Piece = { e: Entity; vel: Vector3; spin: Vector3; rot: Vector3; life: number; age: number; k: number }
+let pieces: Piece[] = []
+function explodeIntoPieces() {
+  // hide the body (the rays stay, then fade)
+  if (R.model1) setVisible(R.model1, false)
+  if (R.model2) setVisible(R.model2, false)
+  const c = bossCorePos()
+  burst(c, 26, M.moltenHot, 14, 0.2, 10, 1.6)
+  burst(v(B.pos.x, 2, B.pos.z), 20, M.dust, 10, 0.9, 4, 1.8)
+  sfx('armour_break', 1, 0.6)
+  sfx('shatter', 1, 0.55)
+  for (let i = 0; i < 26; i++) {
+    // start inside his body volume, burst outwards from the heart
+    const local = v(rand(-2.2, 2.2), rand(-1.6, 2.2), rand(-1.5, 3.5))
+    const p = pivotToWorld(local)
+    const out = Vector3.normalize(Vector3.subtract(p, c))
+    const sp = rand(6, 15)
+    const k = rand(0.9, 2.2)
+    const e = spawn({ pos: p, scale: v(k, k, k), euler: [rand(0, 360), rand(0, 360), rand(0, 360)] })
+    if (hasModel('stoneBlock')) model('stoneBlock', e)
+    else MeshRenderer.setBox(e)
+    if (i % 3 === 0) burningRock(e, false) // some pieces trail fire
+    pieces.push({ e, vel: v(out.x * sp, out.y * sp * 0.6 + rand(3, 8), out.z * sp), spin: v(rand(-300, 300), rand(-300, 300), rand(-300, 300)), rot: v(0, 0, 0), life: rand(1.0, 1.8), age: 0, k })
+  }
+}
+function updatePieces(dt: number) {
+  for (let i = pieces.length - 1; i >= 0; i--) {
+    const p = pieces[i]
+    p.age += dt
+    p.vel = v(p.vel.x * (1 - dt * 0.4), p.vel.y - 14 * dt, p.vel.z * (1 - dt * 0.4))
+    const t = Transform.getMutable(p.e)
+    let y = t.position.y + p.vel.y * dt
+    if (y < 0.3) {
+      y = 0.3
+      p.vel = v(p.vel.x * 0.5, Math.abs(p.vel.y) * 0.35, p.vel.z * 0.5)
+    }
+    t.position = v(t.position.x + p.vel.x * dt, y, t.position.z + p.vel.z * dt)
+    p.rot = Vector3.add(p.rot, Vector3.scale(p.spin, dt))
+    t.rotation = Quaternion.fromEulerDegrees(p.rot.x, p.rot.y, p.rot.z)
+    // crumbles away: shrinks over its last 0.5 s with a puff of dust
+    const left = p.life - p.age
+    if (left < 0.5) {
+      const s = Math.max(0.001, p.k * (left / 0.5))
+      t.scale = v(s, s, s)
+    }
+    if (left <= 0) {
+      burst(t.position, 3, M.dust, 2, 0.5, 2, 0.8)
+      engine.removeEntityWithChildren(p.e)
+      pieces.splice(i, 1)
+    }
+  }
+}
+function clearPieces() {
+  for (const p of pieces) engine.removeEntityWithChildren(p.e)
+  pieces = []
+  shattered = false
+}
 
 function updateDying(dt: number) {
   if (MODEL) {
@@ -1759,6 +1820,7 @@ export function resetBoss() {
   }
   resetShatter()
   clearRays()
+  clearPieces()
   if (R.model1) setVisible(R.model1, true)
   if (R.model2) setVisible(R.model2, false)
   for (const o of R.orbit) setVisible(o, !MODEL)

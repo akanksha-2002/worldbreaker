@@ -129,3 +129,11 @@ k = np.clip(edge + inner, 0, 1)
 rgb = np.dstack([np.clip(k * 1.6, 0, 1), np.clip(k ** 1.5 * 0.9, 0, 1), np.clip(k ** 3 * 0.35, 0, 1)])
 Image.fromarray((np.dstack([rgb, k]) * 255).astype(np.uint8), 'RGBA').save('assets/textures/shock_ring.png')
 print('textures ok')
+
+# white version of the ring for tinted (e.g. Volt-blue) shockwaves
+img = Image.open('assets/textures/shock_ring.png').convert('RGBA')
+a = np.asarray(img).astype(float) / 255
+lum = np.clip(a[..., :3].max(-1), 0, 1)
+w = np.dstack([lum, lum, lum, a[..., 3]])
+Image.fromarray((w * 255).astype(np.uint8), 'RGBA').save('assets/textures/shock_ring_w.png')
+print('white ring ok')

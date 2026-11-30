@@ -166,7 +166,7 @@ function updateWalls(dt: number) {
 // ---------------------------------------------------------------- crystal eruptions
 
 type SpikeState = 'free' | 'warn' | 'up' | 'shatter'
-type Spike = { root: Entity; mark: Entity; state: SpikeState; t: number; pos: Vector3; h: number; drops: boolean; tilt: [number, number]; yaw: number }
+type Spike = { root: Entity; mark: Entity; embers: Entity; state: SpikeState; t: number; pos: Vector3; h: number; drops: boolean; tilt: [number, number]; yaw: number }
 const spikes: Spike[] = []
 
 function getSpike(): Spike {
@@ -195,7 +195,9 @@ function getSpike(): Spike {
     emissiveIntensity: 3,
     transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND
   })
-  ParticleSystem.create(spawn({ parent: mark }), {
+  const embers = spawn({ parent: mark })
+  ParticleSystem.create(embers, {
+    active: false,
     texture: SPARK_TEX,
     blendMode: PBParticleSystem_BlendMode.PSB_ADD,
     rate: 20,
@@ -209,7 +211,7 @@ function getSpike(): Spike {
     colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(1, 1, 1, 0) },
     shape: ParticleSystem.Shape.Sphere({ radius: 0.5 })
   })
-  const s: Spike = { root, mark, state: 'free', t: 0, pos: v(0, 0, 0), h: 1, drops: false, tilt: [0, 0], yaw: 0 }
+  const s: Spike = { root, mark, embers, state: 'free', t: 0, pos: v(0, 0, 0), h: 1, drops: false, tilt: [0, 0], yaw: 0 }
   setVisible(root, false)
   setVisible(mark, false)
   spikes.push(s)
@@ -237,6 +239,7 @@ export function crystalEruption(center: Vector3, count: number, radius: number, 
     mt.position = v(s.pos.x, s.pos.y + 0.08, s.pos.z)
     mt.scale = v(0.2, 1, 0.2)
     setVisible(s.mark, true)
+    ParticleSystem.getMutable(s.embers).active = true
   }
 }
 
@@ -254,6 +257,7 @@ function updateSpikes(dt: number) {
         s.state = 'up'
         s.t = 2.6
         setVisible(s.mark, false)
+        ParticleSystem.getMutable(s.embers).active = false
         setVisible(s.root, true)
         burst(v(s.pos.x, s.pos.y + 0.3, s.pos.z), 7, M.stoneDark, 6, 0.28, 7, 0.9)
         burst(v(s.pos.x, s.pos.y + 0.3, s.pos.z), 6, M.moltenHot, 4, 0.12, 6, 0.6)
@@ -302,6 +306,7 @@ export function clearHazards() {
     s.state = 'free'
     setVisible(s.root, false)
     setVisible(s.mark, false)
+    ParticleSystem.getMutable(s.embers).active = false
   }
 }
 

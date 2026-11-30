@@ -183,12 +183,13 @@ const BRONZE_T = mat('#9A7440', { m: 0.8, r: 0.35 })
 const MOLTEN_RAIL = mat('#3A0A06', { glow: '#FF5A14', ei: 2.4, r: 0.4 })
 
 /** Fire bowl on a post: a bronze dish with a flickering flame and smoke. */
-function brazier(x: number, y: number, z: number, big = false) {
+function brazier(x: number, y: number, z: number, big = false, fire = true) {
   const k = big ? 1.5 : 1
   spawn({ shape: 'cyl', pos: v(x, y, z), scale: v(1.1 * k, 0.35 * k, 1.1 * k), rBot: 0.32, rTop: 0.5, m: BRONZE_T })
   spawn({ shape: 'cyl', pos: v(x, y + 0.18 * k, z), scale: v(0.9 * k, 0.05, 0.9 * k), m: M.moltenHot })
-  const fire = spawn({ pos: v(x, y + 0.3 * k, z) })
-  ParticleSystem.create(fire, {
+  if (!big && !fire) return // glowing coals only (keeps the particle count down)
+  const flame = spawn({ pos: v(x, y + 0.3 * k, z) })
+  ParticleSystem.create(flame, {
     texture: SPARK_TEX,
     blendMode: PBParticleSystem_BlendMode.PSB_ADD,
 
@@ -229,7 +230,7 @@ function battleFence() {
       const w = major ? 0.9 : 0.5
       spawn({ shape: 'box', pos: v(x, h / 2, z), scale: v(w, h, w), euler: [0, 45 * (i % 2), 0], m: i % 2 ? BASALT_HI : BASALT })
       spawn({ shape: 'box', pos: v(x, h + 0.08, z), scale: v(w + 0.2, 0.16, w + 0.2), m: BRONZE_T })
-      if (major && !corner) brazier(x, h + 0.2, z)
+      if (major && !corner) brazier(x, h + 0.2, z, false, i % 8 === 0)
       if (corner) {
         spawn({ shape: 'box', pos: v(x, 3.2 + 2.2, z), scale: v(1.3, 4.4, 1.3), m: BASALT })
         brazier(x, 7.8, z, true)
