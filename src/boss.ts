@@ -459,6 +459,8 @@ let limbT = 0
 const RIG_CLIPS = ['idle', 'walk', 'run', 'rear', 'roar', 'down']
 let rigModels: Entity[] = []
 const rigW: number[] = [1, 0, 0, 0, 0, 0]
+const rigSent: number[] = []
+let rigPhase = 0
 /** Picks the clip for what he is doing and cross-fades the clip weights so changes are smooth. */
 function animateRig(dt: number) {
   const charging = B.attack === 'charge' && B.sub === 'act'
@@ -468,7 +470,13 @@ function animateRig(dt: number) {
   const want = down ? 'down' : slamWarn ? 'rear' : charging ? 'run' : roaring ? 'roar' : B.walking ? 'walk' : 'idle'
   const k = Math.min(1, dt * 7)
   for (let i = 0; i < RIG_CLIPS.length; i++) rigW[i] += ((RIG_CLIPS[i] === want ? 1 : 0) - rigW[i]) * k
-  for (const m of rigModels) {
+  let changed = G.phase !== rigPhase // the phase II model must get the current pose at once
+  rigPhase = G.phase
+  for (let i = 0; i < rigW.length; i++) if (Math.abs((rigSent[i] ?? -1) - rigW[i]) > 0.02) changed = true
+  if (!changed) return
+  for (let i = 0; i < rigW.length; i++) rigSent[i] = rigW[i]
+  const shown = rigModels.length > 1 ? [rigModels[G.phase === 2 ? 1 : 0]] : rigModels
+  for (const m of shown) {
     const a = Animator.getMutableOrNull(m)
     if (!a) continue
     for (let i = 0; i < a.states.length && i < rigW.length; i++) {
@@ -2012,6 +2020,8 @@ function animate(dt: number) {
   updateShatter(dt)
   const sway = B.walking ? Math.sin(B.legPhase) * 2.2 : 0
   Transform.getMutable(R.pivot).rotation = Quaternion.fromEulerDegrees(B.pitch + B.recoil * -8 + B.stagger * 12 + breathe * 0.4, 0, Math.sin(G.now * 30) * B.stagger * 3 + sway)
+  // the primitive stand-in skeleton is hidden when the real model is loaded: don't pose it
+  if (!MODEL) {
   Transform.getMutable(R.head).rotation = Quaternion.fromEulerDegrees(B.headPitch + breathe - B.stagger * 15, Math.sin(G.now * 0.7) * 6, 0)
   Transform.getMutable(R.jaw).rotation = Quaternion.fromEulerDegrees(B.jaw + B.stagger * 20, 0, 0)
   Transform.getMutable(R.frontLegs[0]).rotation = Quaternion.fromEulerDegrees(legSwing - B.pitch * 0.6 + pawing, 0, 0)
@@ -2026,7 +2036,9 @@ function animate(dt: number) {
   const m = Math.max(0.001, B.mouth)
   Transform.getMutable(R.mouthGlow).scale = v(m, m, m)
   for (const h of R.horns) Transform.getMutable(h).scale = v(B.hornScale, B.hornScale, B.hornScale)
-  for (let i = 0; i < R.orbit.length; i++) {
+  }
+  const orbitOn = !MODEL || (G.phase === 2 && B.state !== 'dying')
+  for (let i = 0; orbitOn && i < R.orbit.length; i++) {
     // a churning storm of burning rock: two tilted orbits, breathing radius, tumbling
     const dir = i % 2 ? 1 : -1
     const a = G.now * (0.9 + (i % 3) * 0.25) * dir + (i * Math.PI * 2) / R.orbit.length
@@ -2037,7 +2049,7 @@ function animate(dt: number) {
     tr.rotation = Quaternion.fromEulerDegrees(G.now * (90 + i * 25), G.now * (120 - i * 15), G.now * 70)
   }
   const cs = 2.2 * (1 + Math.sin(G.now * (G.coreExposed ? 8 : 3)) * (G.coreExposed ? 0.12 : 0.05))
-  Transform.getMutable(R.core).scale = v(cs, cs, cs)
+  if (!MODEL) Transform.getMutable(R.core).scale = v(cs, cs, cs)
   if (B.stunned || B.state === 'exhausted') {
     for (let i = 0; i < R.stars.length; i++) {
       const a = G.now * 4 + (i * Math.PI * 2) / 3

@@ -42,6 +42,7 @@ function removeTrail(t: Trail) {
 type Fragment = { e: Entity; kind: FragKind; pos: Vector3; t: number }
 const fragments: Fragment[] = []
 const MAX_FRAGMENTS = 18
+let fragFrame = 0
 const LOOSE_MIN = 9 // always this many throwable blocks lying around the battlefield
 let looseTimer = 0
 
@@ -723,8 +724,12 @@ export function clearBossProjectiles() {
 
 export function combatSystem(dt: number) {
   maintainLoose(dt)
-  for (const f of fragments) {
+  fragFrame++
+  for (let fi = 0; fi < fragments.length; fi++) {
+    const f = fragments[fi]
     f.t += dt
+    // resting stones bob gently; each is refreshed every 3rd frame (still ~20 Hz), popping ones every frame
+    if (f.t >= 0 && (fi + fragFrame) % 3 !== 0) continue
     const tr = Transform.getMutable(f.e)
     const popUp = f.t < 0 ? Math.sin(((f.t + 0.4) / 0.4) * Math.PI) * 1.2 : 0
     tr.position = v(f.pos.x, f.pos.y + Math.sin(f.t * 2.5) * 0.12 + popUp, f.pos.z)

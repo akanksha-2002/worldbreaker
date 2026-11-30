@@ -80,7 +80,10 @@ export function buildLights() {
 }
 
 /** Vorax's molten heart lights the floor around him; brighter when the core is exposed. */
+let coreT = 0
 export function setCoreLight(pos: Vector3 | null, exposed: boolean, pulse: number) {
+  if (pos && clock - coreT < 0.066) return
+  coreT = clock
   const t = Transform.getMutable(coreLight)
   t.position = pos ?? v(0, -40, 0)
   // a heartbeat: dim red glow on his chest only (short range), brighter when exposed
@@ -98,7 +101,9 @@ export function lightFlash(pos: Vector3, color: Color3, intensity = 60000, dur =
   flashT = dur
 }
 
+let clock = 0
 export function atmosphereSystem(dt: number) {
+  clock += dt
   if (flashT > 0) {
     flashT = Math.max(0, flashT - dt)
     const k = flashT / flashDur
@@ -107,9 +112,14 @@ export function atmosphereSystem(dt: number) {
 }
 
 /** The nearest magma ball lights the floor as it rolls (it flickers like fire). */
+let ballT = 0
+let ballLit = false
 export function setBallLight(pos: Vector3 | null, ultimate: boolean) {
-  Transform.getMutable(ballLight).position = pos ?? v(0, -40, 0)
-  if (!pos) return
+  // position follows every frame; the flicker (intensity) updates ~15 times a second
+  if (pos || ballLit) Transform.getMutable(ballLight).position = pos ?? v(0, -40, 0)
+  ballLit = !!pos
+  if (!pos || clock - ballT < 0.066) return
+  ballT = clock
   const l = LightSource.getMutable(ballLight)
   l.color = ultimate ? Color3.create(0.9, 0.3, 1) : Color3.create(1, 0.3, 0.06)
   l.intensity = 12000 * (0.75 + Math.random() * 0.5)

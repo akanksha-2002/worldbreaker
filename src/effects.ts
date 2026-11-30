@@ -194,7 +194,7 @@ export function popup(pos: Vector3, text: string, color: Color4 = Color4.White()
 
 // ---------------------------------------------------------------- fire shockwaves (textured)
 // A ragged ring of fire racing across the floor, fading as it grows.
-type FireRing = { e: Entity; center: Vector3; r0: number; r1: number; t: number; dur: number; delay: number; tint: Color4; tex: string; linear: boolean; rot?: Quaternion }
+type FireRing = { e: Entity; center: Vector3; r0: number; r1: number; t: number; dur: number; delay: number; tint: Color4; tex: string; linear: boolean; rot?: Quaternion; step: number }
 const fireRings: FireRing[] = []
 const fireRingPool: Entity[] = []
 export function fireRing(center: Vector3, r1: number, dur = 1.2, delay = 0, tint: Color4 = Color4.create(1, 0.55, 0.2, 1), r0 = 0.5, linear = false, rot?: Quaternion) {
@@ -206,7 +206,7 @@ export function fireRing(center: Vector3, r1: number, dur = 1.2, delay = 0, tint
   setVisible(e, false)
   // warm tints use the fiery texture; cool ones (Volt) use the white version so the colour stays clean
   const tex = tint.b > tint.r ? 'assets/textures/shock_ring_w.png' : 'assets/textures/shock_ring.png'
-  fireRings.push({ e, center: v(center.x, center.y, center.z), r0, r1, t: -delay, dur, delay, tint, tex, linear, rot })
+  fireRings.push({ e, center: v(center.x, center.y, center.z), r0, r1, t: -delay, dur, delay, tint, tex, linear, rot, step: -1 })
 }
 function updateFireRings(dt: number) {
   for (let i = fireRings.length - 1; i >= 0; i--) {
@@ -222,14 +222,20 @@ function updateFireRings(dt: number) {
     t.position = f.rot ? v(f.center.x, f.center.y, f.center.z) : v(f.center.x, f.center.y + 0.12 + i * 0.01, f.center.z)
     t.rotation = f.rot ? Quaternion.multiply(f.rot, Quaternion.fromEulerDegrees(0, 0, f.t * 90)) : Quaternion.fromEulerDegrees(90, f.t * 25, 0)
     t.scale = v(r * 2, r * 2, 1)
-    Material.setPbrMaterial(f.e, {
+    // materials are expensive to rebuild: only do it when the fade crosses one of 10 steps
+    const step = Math.round(a * 10)
+    if (step !== f.step) {
+      f.step = step
+      const aq = step / 10
+      Material.setPbrMaterial(f.e, {
       texture: Material.Texture.Common({ src: f.tex }),
       emissiveTexture: Material.Texture.Common({ src: f.tex }),
-      albedoColor: Color4.create(f.tint.r, f.tint.g, f.tint.b, a),
+      albedoColor: Color4.create(f.tint.r, f.tint.g, f.tint.b, aq),
       emissiveColor: Color4.create(f.tint.r, f.tint.g, f.tint.b, 1),
-      emissiveIntensity: 3 * a,
+      emissiveIntensity: 3 * aq,
       transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND
-    })
+      })
+    }
     if (k >= 1) {
       setVisible(f.e, false)
       Transform.getMutable(f.e).position = v(0, -20, 0)

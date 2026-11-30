@@ -49,6 +49,8 @@ let shellA: Entity
 let shellB: Entity
 let shieldSparks: Entity
 let shieldShown = false
+let shieldMode = 0
+let lastPop = -1
 let shoulderStones: Entity[] = []
 let pipRoot: Entity
 let pipTail: Entity[] = []
@@ -160,8 +162,16 @@ function overlay(i: number, k: number) {
   for (let j = 0; j < mokiW.length; j++) mokiW[j] *= 1 - k
   mokiW[i] += k
 }
+const sentW: number[] = []
+let sentSpeed = -1
 function pushMokiWeights(walkSpeed: number) {
-  for (const m of mokiRigs) {
+  let changed = jabStart >= 0 || Math.abs(walkSpeed - sentSpeed) > 0.05
+  for (let i = 0; i < mokiW.length; i++) if (Math.abs((sentW[i] ?? -1) - mokiW[i]) > 0.02) changed = true
+  if (!changed) return
+  for (let i = 0; i < mokiW.length; i++) sentW[i] = mokiW[i]
+  sentSpeed = walkSpeed
+  const visible = mokiRigs.length === 2 ? [mokiRigs[G.form === 'volt' ? 1 : 0]] : mokiRigs
+  for (const m of visible) {
     const a = Animator.getMutableOrNull(m)
     if (!a) continue
     for (let i = 0; i < a.states.length && i < mokiW.length; i++) {
@@ -318,6 +328,7 @@ export function buildPlayerVisuals() {
   heart = spawn({ shape: 'box', parent: engine.PlayerEntity, pos: v(0, 1.3, 0.22), scale: v(0.12, 0.12, 0.12), euler: [45, 0, 45], m: M.crystalCyan })
   aura = spawn({ shape: 'cyl', parent: engine.PlayerEntity, pos: v(0, 0.05, 0), scale: v(1.6, 0.03, 1.6), m: M.titanRing })
   setVisible(aura, false) // the flat disc read as clutter; the fists carry the form colour now
+  if (mokiRigs.length) setVisible(heart, false) // a floating cube on Moki's chest: not wanted
   // Volt energy shield: two shells of crackling lightning (no solid ball) plus sparks on the surface
   field = spawn({ parent: engine.PlayerEntity, pos: v(0, 1.0, 0) })
   shellA = spawn({ parent: field })
@@ -373,9 +384,18 @@ function applyForm(f: Form, silent = false) {
     if (h.titan) setVisible(h.titan, f === 'titan')
     if (h.volt) setVisible(h.volt, f === 'volt')
   }
+  sentSpeed = -1
+  sentW.length = 0
   if (mokiRigs.length === 2) {
     setVisible(mokiRigs[0], f === 'titan')
     setVisible(mokiRigs[1], f === 'volt')
+    // the hidden copy stops animating (no skinning work for a model nobody sees)
+    for (let r = 0; r < 2; r++) {
+      const a = Animator.getMutableOrNull(mokiRigs[r])
+      if (!a) continue
+      const on = (r === 0) === (f === 'titan')
+      for (const st of a.states) if (!ONE_SHOT.includes(st.clip)) st.playing = on
+    }
   }
   for (const h of hands) handFx(h.fx, f)
   applyMat(heart, f === 'titan' ? M.titan : M.volt)
@@ -634,12 +654,16 @@ export function playerSystem(dt: number): { pressedE: boolean } {
   if (!pt) return { pressedE }
   transformT = Math.max(0, transformT - dt)
   const pop = 1 + transformT * 2.4
-  for (const h of hands) Transform.getMutable(h.pop).scale = v(pop, pop, pop)
+  if (pop !== lastPop) {
+    lastPop = pop
+    for (const h of hands) Transform.getMutable(h.pop).scale = v(pop, pop, pop)
+  }
   const fieldOn = voltFieldActive()
   if (fieldOn !== shieldShown) {
     shieldShown = fieldOn
     setVisible(field, fieldOn)
     ParticleSystem.getMutable(shieldSparks).active = fieldOn
+    shieldMode = 0
   }
   if (fieldOn) {
     const perfect = fieldAge >= CFG.perfectStart && fieldAge <= CFG.perfectEnd
@@ -650,24 +674,31 @@ export function playerSystem(dt: number): { pressedE: boolean } {
     Transform.getMutable(shellA).rotation = Quaternion.fromEulerDegrees(20, fieldAge * 160, 0)
     Transform.getMutable(shellB).rotation = Quaternion.fromEulerDegrees(-35, -fieldAge * 210, 15)
     Transform.getMutable(shellB).scale = v(0.92, 0.92, 0.92)
-    const flick = 0.65 + 0.35 * Math.random()
-    for (const [e, tex, off] of [
-      [shellA, 'assets/textures/volt_shield_a.png', fieldAge * 0.9],
-      [shellB, 'assets/textures/volt_shield_b.png', -fieldAge * 1.3]
-    ] as [Entity, string, number][]) {
-      const t = Material.Texture.Common({ src: tex, offset: { x: off, y: off * 0.3 } })
-      Material.setPbrMaterial(e, {
-        texture: t,
-        emissiveTexture: t,
-        albedoColor: perfect ? Color4.create(1, 1, 1, flick) : Color4.create(0.55, 0.95, 1, flick * 0.85),
-        emissiveColor: perfect ? Color4.create(0.9, 1, 1, 1) : Color4.create(0.3, 0.85, 1, 1),
-        emissiveIntensity: perfect ? 6 : 3.5,
-        transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND
-      })
+    // the materials are set once per state (open / perfect) - rebuilding them every frame is costly;
+    // the motion comes from the counter-rotating shells and a slight shimmer of scale
+    const mode = perfect ? 2 : 1
+    if (mode !== shieldMode) {
+      shieldMode = mode
+      for (const [e, tex] of [
+        [shellA, 'assets/textures/volt_shield_a.png'],
+        [shellB, 'assets/textures/volt_shield_b.png']
+      ] as [Entity, string][]) {
+        const t = Material.Texture.Common({ src: tex })
+        Material.setPbrMaterial(e, {
+          texture: t,
+          emissiveTexture: t,
+          albedoColor: perfect ? Color4.create(1, 1, 1, 0.95) : Color4.create(0.55, 0.95, 1, 0.75),
+          emissiveColor: perfect ? Color4.create(0.9, 1, 1, 1) : Color4.create(0.3, 0.85, 1, 1),
+          emissiveIntensity: perfect ? 6 : 3.5,
+          transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND
+        })
+      }
     }
+    const sh = 1 + (Math.random() - 0.5) * 0.03
+    Transform.getMutable(shellA).scale = v(sh, sh, sh)
   }
-  Transform.getMutable(aura).scale = v(1.3 + Math.sin(G.now * 3) * 0.08, 0.02, 1.3 + Math.sin(G.now * 3) * 0.08)
-  Transform.getMutable(heart).rotation = Quaternion.fromEulerDegrees(45, G.now * 120, 45)
+  // (the ground aura is hidden; the chest crystal is hidden on Moki)
+  if (!mokiRigs.length) Transform.getMutable(heart).rotation = Quaternion.fromEulerDegrees(45, G.now * 120, 45)
   for (let i = 0; i < shoulderStones.length; i++) {
     const a = G.now * 1.6 + (i * Math.PI * 2) / 3
     Transform.getMutable(shoulderStones[i]).position = v(Math.cos(a) * 0.55, 1.75 + Math.sin(G.now * 2 + i) * 0.08, Math.sin(a) * 0.55)
