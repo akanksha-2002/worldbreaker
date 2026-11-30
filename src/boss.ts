@@ -2,7 +2,7 @@
 import { engine, Entity, Transform, MeshCollider, GltfContainer, ColliderLayer, Material, MaterialTransparencyMode, ParticleSystem, PBParticleSystem_BlendMode, PBParticleSystem_SimulationSpace } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { M, MatDef, applyMat, spawn, setVisible, v, rand, pick, hdist, smooth, angleDiff, yawTo, forwardFromYaw, clamp, groundHeight, P, K, ARENA, SPARK_TEX } from './util'
-import { G, CFG, banner, pip, isAirborne } from './state'
+import { G, CFG, banner, pip, isAirborne, guide } from './state'
 import { burst, flash, flyInto, popup, shockRing, crater, disc } from './effects'
 import { moltenWallLine, crystalEruption, clearHazards } from './hazards'
 import { sfx, music } from './audio'
@@ -687,6 +687,7 @@ function clank(at: Vector3, text: string) {
 /** Titan smash near Vorax. Returns true if the smash connected with the boss. */
 /** Knocked flat: he slumps forward, dizzy, and can't attack for `dur` seconds. */
 function knockdown(dur: number) {
+  guide('down', 'VORAX IS DOWN!', [['6 seconds', 'His core is exposed'], ['LMB up close', 'Smash the core'], ['E', 'Or throw everything you have']], '#FF6A3A', 6)
   hideTelegraph()
   hideLane()
   hideCracks()
@@ -1129,6 +1130,7 @@ function updateMove(dt: number) {
 // ---------------------------------------------------------------- phase II transformation
 
 function startTransition() {
+  guide('phase2', 'PHASE II · HE IS ENRAGED', [['Watch out', 'Combos, molten walls and eruptions'], ['Lava pools', "Don't stand in them"], ['Volt: hold LMB', 'Release to discharge and purify lava']], '#FF6A3A', 9)
   clearBossProjectiles()
   hideTelegraph()
   hideLane()
@@ -1214,6 +1216,7 @@ function updateTransition(dt: number) {
 
 let waveCount = 0
 function startPulse() {
+  guide('pulse', 'FINAL ATTACK · EXTINCTION PULSE', [['Space', 'Jump over the shockwave rings'], ['2 = Volt, LMB', 'Reflect his ultimate into his core to win']], '#C070FF', 9)
   setMood('pulse')
   waveCount = 0
   clearBossProjectiles()

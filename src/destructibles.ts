@@ -189,7 +189,8 @@ function breakIt(d: Destructible, byBoss = false) {
     const a = rand(0, Math.PI * 2)
     spawnFragment(d.kind === 'crystal' ? 'crystal' : 'rock', v(d.pos.x + Math.cos(a) * (d.radius + 0.8), 0, d.pos.z + Math.sin(a) * (d.radius + 0.8)), true)
   }
-  if (d.kind === 'crystal' || (d.kind === 'rock' && Math.random() < 0.25)) spawnPickup('shard', v(d.pos.x + rand(-1, 1), 0, d.pos.z + rand(-1, 1)))
+  if (d.kind === 'rock' && G.hearts < CFG.maxHearts && Math.random() < (G.hearts <= 2 ? 0.3 : 0.1)) spawnPickup('heart', v(d.pos.x + rand(-1, 1), 0, d.pos.z + rand(-1, 1)))
+  else if (d.kind === 'crystal' || (d.kind === 'rock' && Math.random() < 0.25)) spawnPickup('shard', v(d.pos.x + rand(-1, 1), 0, d.pos.z + rand(-1, 1)))
   if (d.kind === 'container') spawnPickup(d.reward === 'heart' ? 'heart' : 'shard', v(d.pos.x, 0, d.pos.z), d.reward === 'energy' ? 3 : 1)
   if (d.kind === 'wall' && !byBoss) pip('A hidden path! Shortcuts let you slip away from him.', 1, 3)
   if (d.kind === 'rock' && Math.random() < 0.2) spawnPickup('shard', v(d.pos.x, 0, d.pos.z))

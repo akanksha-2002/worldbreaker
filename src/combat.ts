@@ -4,7 +4,7 @@ import { ParticleSystem, PBParticleSystem_BlendMode, PBParticleSystem_Simulation
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { M, MatDef, applyMat, spawn, setVisible, v, rand, groundHeight, hdist, clampToArena, ARENA, stoneChunk, SPARK_TEX } from './util'
 import { model, hasModel } from './assets'
-import { G, CFG, FragKind, addEnergy, pip } from './state'
+import { G, CFG, FragKind, addEnergy, pip, guide } from './state'
 import { burst, flash, popup, shockRing, disc } from './effects'
 import { sfx } from './audio'
 import { bossTargets, bossTakeHit, BossTarget, HitKind, bossCorePos } from './boss'
@@ -409,6 +409,7 @@ export function setUltimateMissHandler(fn: () => void) {
  */
 export function fireBossProjectile(kind: BKind, from: Vector3) {
   const radius = kind === 'big' ? 1.4 : 2.6
+  if (kind === 'big') guide('volt', 'MAGMA BALL! SWITCH TO VOLT', [['2  or  F', 'Become Volt'], ['LMB', 'Click as the ball reaches you'], ['Perfect timing', 'Reflects it back for 30 damage']], '#5EC8FF')
   const root = spawn({ pos: from })
   const parts: Entity[] = []
   const holder = spawn({ parent: root, scale: radius * 2 })

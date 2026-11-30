@@ -7,7 +7,7 @@
 //   centre        a small reticle
 import ReactEcs, { ReactEcsRenderer, UiEntity, Label } from '@dcl/sdk/react-ecs'
 import { Color4 } from '@dcl/sdk/math'
-import { G, CFG, Form } from './state'
+import { G, CFG, Form, GUIDE } from './state'
 import { FIGHT_LIMIT } from './encounter'
 import { bossBallActive } from './combat'
 import { playerOnCorruption } from './corruption'
@@ -104,6 +104,37 @@ function Vitality() {
         <Label value={fmt(remaining)} fontSize={18} font="serif" color={remaining < 30 ? EMBER : IVORY} uiTransform={{ height: 20 }} textAlign="middle-right" />
       </UiEntity>
       <UiEntity uiTransform={{ flexDirection: 'row', width: 214, height: 22, alignItems: 'center' }}>{hearts}</UiEntity>
+    </UiEntity>
+  )
+}
+
+// ---------------------------------------------------------------- move guide card (right side)
+// Slides in, stays a few seconds, fades out. Compact: never covers the fight.
+
+function GuideCard() {
+  const c = GUIDE.current
+  if (!c) return null
+  const age = c.dur - GUIDE.t
+  const slide = Math.min(1, age / 0.35)
+  const ease = 1 - Math.pow(1 - slide, 3)
+  const fade = Math.min(1, GUIDE.t / 0.6)
+  const accent = C(c.color, fade)
+  const rows = c.lines.map(([key, text], i) => (
+    <UiEntity key={`g${i}`} uiTransform={{ flexDirection: 'row', width: 330, height: 30, alignItems: 'center', margin: { top: 4 } }}>
+      <UiEntity uiTransform={{ minWidth: 92, height: 24, margin: { right: 10 }, padding: { left: 6, right: 6 }, borderRadius: 4, borderWidth: 1, borderColor: accent, alignItems: 'center', justifyContent: 'center' }} uiBackground={{ color: C('#000000', 0.45 * fade) }}>
+        <Label value={key} fontSize={13} color={C('#FFF3DA', fade)} uiTransform={{ height: 22 }} textAlign="middle-center" />
+      </UiEntity>
+      <Label value={text} fontSize={14} color={C('#E9DFC8', fade)} uiTransform={{ width: 226, height: 26 }} textAlign="middle-left" />
+    </UiEntity>
+  ))
+  return (
+    <UiEntity
+      uiTransform={{ positionType: 'absolute', position: { top: 230, right: 36 - (1 - ease) * 380 }, width: 354, flexDirection: 'column', padding: 12, borderRadius: 8, borderWidth: 2, borderColor: accent }}
+      uiBackground={{ color: C('#15110C', 0.88 * fade) }}
+    >
+      <Label value={c.title} fontSize={17} font="serif" color={accent} uiTransform={{ width: 330, height: 24 }} textAlign="middle-left" />
+      <UiEntity uiTransform={{ width: 330, height: 2, margin: { top: 4, bottom: 2 } }} uiBackground={{ color: C(c.color, 0.35 * fade) }} />
+      {rows}
     </UiEntity>
   )
 }
@@ -330,6 +361,7 @@ const Hud = () => (
     {G.mode === 'fight' ? Vitality() : null}
     {G.mode === 'fight' ? Forms() : null}
     {G.mode === 'fight' ? MokiBar() : null}
+    {G.mode === 'fight' ? GuideCard() : null}
     {G.mode === 'fight' ? Action() : null}
     {G.mode === 'fight' ? Reticle() : null}
     {G.mode === 'fight' ? Context() : null}

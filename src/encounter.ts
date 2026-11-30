@@ -1,7 +1,7 @@
 // Encounter flow: title → fight → victory / defeat → instant retry, plus scoring and sky.
 import { setMood } from './atmosphere'
 import { movePlayerTo } from '~system/RestrictedActions'
-import { G, CFG, SPAWN, SPAWN_LOOK, banner, pip, resetStats } from './state'
+import { G, CFG, SPAWN, SPAWN_LOOK, banner, pip, resetStats, guide, guideSystem, resetGuide } from './state'
 import { sfx, music } from './audio'
 import { bossBeginIntro, resetBoss, setBossCallbacks } from './boss'
 import { resetPlayer } from './player'
@@ -39,6 +39,8 @@ function onPhase(p: number) {
 }
 
 export function startFight(isRetry: boolean) {
+  resetGuide()
+  guide('start', 'TITAN · BREAK HIS ARMOUR', [['LMB', 'Smash the floor to tear out a stone'], ['E', 'Grab it, then tap E to throw at his chest'], ['Hold E', 'Charged throw: breaks 2 armour layers']])
   clearCombat()
   clearEffects()
   clearCorruption()
@@ -145,6 +147,11 @@ function computeResult() {
 }
 
 export function encounterSystem(dt: number, pressedE: boolean) {
+  guideSystem(dt)
+  if (G.mode === 'fight') {
+    if (G.time > 16) guide('pound', 'GROUND POUND', [['Space, then LMB', 'Jump and slam: rips up stones all around'], ['Near Vorax', 'The shockwave staggers him']])
+    if (G.hearts <= 2) guide('heal', 'LOW HEALTH', [['Smash rocks', 'Glowing red heartfruit heals you'], ['Red zones', 'Get out of the warnings fast']], '#FF6A3A', 6)
+  }
   if (G.mode === 'title') {
     if (pressedE) startFight(G.runs > 0)
     return

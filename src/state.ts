@@ -123,6 +123,38 @@ export function pip(text: string, prio = 1, dur = 3.2) {
   G.pip = { text, t: dur, prio }
 }
 
+// ---------------------------------------------------------------- move guide cards
+// Small cards on the right side that teach each move at the moment it becomes useful.
+// Each card appears once per visit; cards queue so they never stack on screen.
+export type GuideLine = [string, string] // [key, what it does]
+export type GuideCard = { id: string; title: string; color: string; lines: GuideLine[]; dur: number }
+export const GUIDE = { current: null as GuideCard | null, t: 0, queue: [] as GuideCard[], seen: new Set<string>() }
+
+export function guide(id: string, title: string, lines: GuideLine[], color = '#E8B04A', dur = 8) {
+  if (GUIDE.seen.has(id)) return
+  GUIDE.seen.add(id)
+  const card = { id, title, color, lines, dur }
+  if (!GUIDE.current) {
+    GUIDE.current = card
+    GUIDE.t = dur
+  } else GUIDE.queue.push(card)
+}
+
+export function guideSystem(dt: number) {
+  if (!GUIDE.current) return
+  GUIDE.t -= dt
+  if (GUIDE.t <= 0) {
+    GUIDE.current = GUIDE.queue.shift() ?? null
+    if (GUIDE.current) GUIDE.t = GUIDE.current.dur
+  }
+}
+
+/** Clears what's on screen (new fight) but remembers what was already taught. */
+export function resetGuide() {
+  GUIDE.current = null
+  GUIDE.queue = []
+}
+
 export function addEnergy(n: number) {
   G.energy = Math.max(0, Math.min(CFG.maxEnergy, G.energy + n))
 }
