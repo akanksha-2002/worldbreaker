@@ -99,7 +99,7 @@ function buildMoki(): boolean {
   const torso = spawn({ parent: mokiBody, pos: v(0, HIP_Y, 0) })
   model('mokiBody', torso)
   arms.push(joint(mokiBody, 0.068, 0.06, 'mokiArmR'), joint(mokiBody, -0.068, 0.06, 'mokiArmL'))
-  legs.push(joint(mokiBody, 0.038, -0.07, 'mokiLegR'), joint(mokiBody, -0.038, -0.07, 'mokiLegL'))
+  legs.push(joint(mokiBody, 0.038, -0.045, 'mokiLegR'), joint(mokiBody, -0.038, -0.045, 'mokiLegL'))
   return true
 }
 
@@ -134,14 +134,14 @@ function animateMoki(dt: number) {
   tb.position = v(0, bob - landT * 0.1, 0)
   tb.rotation = Quaternion.fromEulerDegrees(moveAmt * 7 + punch * 8 + (air ? -4 : 0), punch * (punchSide ? -14 : 14), s * 3 * moveAmt)
   tb.scale = v(1 + landT * 0.05, 1 - landT * 0.1, 1 + landT * 0.05)
-  const stride = 34 * moveAmt
+  const stride = 48 * moveAmt
   for (let i = 0; i < legs.length; i++) {
     const swing = (i ? -1 : 1) * s * stride
-    const tuck = air ? (i ? -28 : 18) : 0
+    const tuck = air ? (i ? -40 : 25) : 0
     Transform.getMutable(legs[i]).rotation = Quaternion.fromEulerDegrees(swing + tuck, 0, 0)
   }
   for (let i = 0; i < arms.length; i++) {
-    let pitch = (i ? 1 : -1) * s * 30 * moveAmt + (air ? -35 : 0)
+    let pitch = (i ? 1 : -1) * s * 45 * moveAmt + (air ? -45 : 0)
     let roll = (i ? 1 : -1) * (6 + (air ? 20 : 0))
     if (i === punchSide && punchT > 0) {
       pitch = -95 * punch + pitch * (1 - punch)

@@ -418,9 +418,10 @@ export function fireBossProjectile(kind: BKind, from: Vector3) {
     engine.removeEntity(holder)
     parts.push(spawn({ shape: 'sphere', parent: root, scale: radius * 1.4, m: kind === 'big' ? M.projBig : M.projUltimate }))
   }
-  const shell = spawn({ shape: 'sphere', parent: root, scale: radius * 2.2, m: kind === 'big' ? M.shellOrange : M.shellViolet })
+  // the magma ball is wrapped in real flames (ballFire); only the ultimate keeps a glowing shell
+  const shell = spawn({ shape: 'sphere', parent: root, scale: kind === 'big' ? 0.01 : radius * 2.2, m: kind === 'big' ? M.shellOrange : M.shellViolet })
   const shards: Entity[] = []
-  for (let i = 0; i < 4; i++) shards.push(spawn({ shape: 'box', parent: root, scale: v(0.25 * radius, 0.6 * radius, 0.25 * radius), m: kind === 'big' ? M.crystalGold : M.vHornHot }))
+  if (kind !== 'big') for (let i = 0; i < 4; i++) shards.push(spawn({ shape: 'box', parent: root, scale: v(0.25 * radius, 0.6 * radius, 0.25 * radius), m: M.vHornHot }))
   ballFire(root, radius, kind === 'big')
   const chest = playerChest()
   const dir = kind === 'big' ? Vector3.normalize(v(chest.x - from.x, 0, chest.z - from.z)) : Vector3.normalize(Vector3.subtract(chest, from))
@@ -441,31 +442,50 @@ export function fireBossProjectile(kind: BKind, from: Vector3) {
     turn: kind === 'big' ? 1.7 : 1.8,
     life: kind === 'ultimate' ? 9 : 7,
     radius,
-    trail: makeTrail(from, 7, radius * 1.3, kind === 'big' ? M.trailOrange : M.trailViolet)
+    trail: makeTrail(from, kind === 'big' ? 2 : 7, radius * (kind === 'big' ? 0.5 : 1.3), kind === 'big' ? M.trailOrange : M.trailViolet)
   })
   sfx('projectile', 0.9, kind === 'big' ? 0.9 : 0.6)
   if (kind === 'big') sfx('roll', 1)
 }
 
 /** Roaring flames, black smoke and sparks pouring off a magma ball (emitted in world space, so they trail). */
+const FLAME_TEX = { src: 'assets/textures/flame.png' }
 function ballFire(root: Entity, r: number, big: boolean) {
   const hot = big ? Color4.create(1, 0.78, 0.3, 1) : Color4.create(1, 0.45, 0.85, 1)
   const deep = big ? Color4.create(1, 0.3, 0.04, 1) : Color4.create(0.6, 0.1, 0.9, 1)
+  // licking flames wrapped around the ball (flame sprite, alpha-blended so they read as fire, not glow)
   const flames = spawn({ parent: root })
   ParticleSystem.create(flames, {
-    texture: SPARK_TEX,
+    texture: FLAME_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ALPHA,
+    simulationSpace: PBParticleSystem_SimulationSpace.PSS_WORLD,
+    rate: 110,
+    lifetime: 0.55,
+    maxParticles: 80,
+    initialSize: { start: r * 1.1, end: r * 1.7 },
+    sizeOverTime: { start: 1, end: 0.35 },
+    initialVelocitySpeed: { start: 1.5, end: 3.5 },
+    gravity: -5,
+    initialColor: big ? { start: Color4.create(1, 0.9, 0.75, 1), end: Color4.create(1, 0.6, 0.45, 1) } : { start: Color4.create(0.9, 0.5, 1, 1), end: Color4.create(0.6, 0.3, 1, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(0.8, 0.25, 0.1, 0) },
+    shape: ParticleSystem.Shape.Sphere({ radius: r * 0.75 })
+  })
+  // a hot inner blaze
+  const blaze = spawn({ parent: root })
+  ParticleSystem.create(blaze, {
+    texture: FLAME_TEX,
     blendMode: PBParticleSystem_BlendMode.PSB_ADD,
     simulationSpace: PBParticleSystem_SimulationSpace.PSS_WORLD,
-    rate: 90,
-    lifetime: 0.7,
-    maxParticles: 90,
-    initialSize: { start: r * 0.9, end: r * 1.4 },
-    sizeOverTime: { start: 1, end: 0.15 },
-    initialVelocitySpeed: { start: 0.6, end: 2.2 },
-    gravity: -2.5,
+    rate: 45,
+    lifetime: 0.35,
+    maxParticles: 24,
+    initialSize: { start: r * 0.9, end: r * 1.3 },
+    sizeOverTime: { start: 1, end: 0.2 },
+    initialVelocitySpeed: { start: 0.5, end: 1.5 },
+    gravity: -3,
     initialColor: { start: hot, end: deep },
-    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(0.7, 0.15, 0.02, 0) },
-    shape: ParticleSystem.Shape.Sphere({ radius: r * 0.8 })
+    colorOverTime: { start: Color4.create(1, 1, 1, 0.8), end: Color4.create(1, 0.3, 0.05, 0) },
+    shape: ParticleSystem.Shape.Sphere({ radius: r * 0.4 })
   })
   const smoke = spawn({ parent: root })
   ParticleSystem.create(smoke, {

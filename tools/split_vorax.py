@@ -1,8 +1,8 @@
-# Cuts the (optimised, recoloured) Vorax models into body/head/legs/tail parts with origins at the joints.
-# Inputs are the single-mesh vorax.glb / vorax_phase2.glb produced by optimize_models.py (not kept in the repo).
+# Cuts the (optimised, recoloured) Vorax models into body/head/limbs/tail parts with origins at the joints.
+# Inputs: single-mesh vorax.glb / vorax_phase2.glb from optimize_models.py (not kept in the repo).
 import trimesh, numpy as np, pygltflib, io, json
 from PIL import Image
-PIV={'head':(-0.45,0.45,1.4),'legFL':(-1.55,-0.75,1.55),'legFR':(0.75,-0.75,1.55),'legBL':(-1.75,-0.75,-0.75),'legBR':(1.1,-0.75,-0.75),'tail':(1.05,-0.1,-1.5),'body':(0,0,0)}
+PIV={'head':(-0.45,0.3,1.05),'legFL':(-1.6,0.0,1.6),'legFR':(0.78,0.0,1.6),'legBL':(-1.79,-0.15,-0.73),'legBR':(1.15,-0.15,-0.74),'tail':(1.05,-0.1,-1.5),'body':(0,0,0)}
 def split(src, prefix):
     g=pygltflib.GLTF2().load(src); blob=g.binary_blob()
     def img(i):
@@ -12,10 +12,12 @@ def split(src, prefix):
     emis=img(g.textures[mat.emissiveTexture.index].source)
     bcf=mat.pbrMetallicRoughness.baseColorFactor
     m=trimesh.load(src,force='mesh'); C=m.triangles_center; x,y,z=C[:,0],C[:,1],C[:,2]
-    leg=y<-0.8
-    masks={'legFL':leg&(z>0.3)&(x<-0.42),'legFR':leg&(z>0.3)&(x>=-0.42),'legBL':leg&(z<=0.3)&(x<-0.42),'legBR':leg&(z<=0.3)&(x>=-0.42)}
+    def col(k):
+        px,py,pz=PIV[k]; return (abs(x-px)<0.65)&(abs(z-pz)<0.65)&(y<py)
+    masks={k:col(k) for k in ('legFL','legFR','legBL','legBR')}
+    leg=masks['legFL']|masks['legFR']|masks['legBL']|masks['legBR']
     masks['tail']=(~leg)&(z<-1.5)&(y<0.75)
-    masks['head']=(~leg)&(z>1.45)&(y>-0.1)
+    masks['head']=(~leg)&(z>1.05)&(y>-0.35)
     used=np.zeros(len(C),bool)
     for k in masks: used|=masks[k]
     masks['body']=~used
@@ -44,5 +46,5 @@ def split(src, prefix):
         M.emissiveTexture=pygltflib.TextureInfo(index=et); M.emissiveFactor=[1,1,1]
         G.buffers[0].byteLength=len(B); G.set_binary_blob(bytes(B)); G.save(path)
         print(prefix,k,int(mask.sum()))
-split('/home/claude/worldbreaker/assets/models/vorax.glb','vorax')
-split('/home/claude/worldbreaker/assets/models/vorax_phase2.glb','vorax2')
+split('/home/claude/work/vorax.glb','vorax')
+split('/home/claude/work/vorax_phase2.glb','vorax2')

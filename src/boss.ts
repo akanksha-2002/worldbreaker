@@ -293,11 +293,11 @@ function buildPresence(root: Entity) {
 // joint (glTF coords below; the loader mirrors X, so joints sit at -x in Decentraland).
 type Joints = { head: Entity; legs: Entity[]; tail: Entity }
 const JOINTS: Record<'head' | 'legFL' | 'legFR' | 'legBL' | 'legBR' | 'tail', [number, number, number]> = {
-  head: [-0.45, 0.45, 1.4],
-  legFL: [-1.55, -0.75, 1.55],
-  legFR: [0.75, -0.75, 1.55],
-  legBL: [-1.75, -0.75, -0.75],
-  legBR: [1.1, -0.75, -0.75],
+  head: [-0.45, 0.3, 1.05], // head, horns and the front of the shoulders
+  legFL: [-1.6, 0.0, 1.6], // whole arms from the shoulder
+  legFR: [0.78, 0.0, 1.6],
+  legBL: [-1.79, -0.15, -0.73], // whole hind legs from the hip
+  legBR: [1.15, -0.15, -0.74],
   tail: [1.05, -0.1, -1.5]
 }
 const jointSets: Joints[] = []
@@ -327,7 +327,7 @@ function animateLimbs(dt: number) {
   limbT += dt
   const walking = B.walking
   const charging = B.attack === 'charge' && B.sub === 'act'
-  const amp = walking ? (charging ? 30 : 20) : 0
+  const amp = walking ? (charging ? 42 : 30) : 0
   const ph = B.legPhase
   const slamWarn = B.state === 'attack' && B.attack === 'slam' && B.sub === 'warn'
   const roaring = B.state === 'transition' || B.state === 'pulse' || (B.state === 'attack' && B.sub === 'warn' && (B.attack === 'cannon' || B.attack === 'breath'))
@@ -337,16 +337,16 @@ function animateLimbs(dt: number) {
     const s = [Math.sin(ph), Math.sin(ph + Math.PI), Math.sin(ph + Math.PI), Math.sin(ph)]
     for (let i = 0; i < 4; i++) {
       let p = s[i] * amp
-      if (i < 2 && slamWarn) p = -38 // rears up, front fists raised
-      if (down) p = i < 2 ? 22 : -10
+      if (i < 2 && slamWarn) p = -60 // rears up, front fists raised high
+      if (down) p = i < 2 ? 30 : -14
       const t = Transform.getMutable(js.legs[i])
       t.rotation = Quaternion.slerp(t.rotation, Quaternion.fromEulerDegrees(p, 0, 0), Math.min(1, dt * 12))
     }
-    const look = Math.sin(limbT * 0.7) * 7 + (walking ? Math.sin(ph * 0.5) * 5 : 0)
-    const nod = (walking ? Math.sin(ph * 2) * 3 : Math.sin(limbT * 1.3) * 2) + (roaring ? -16 : 0) + (down ? 14 : 0)
+    const look = Math.sin(limbT * 0.7) * 10 + (walking ? Math.sin(ph) * 7 : 0)
+    const nod = (walking ? Math.sin(ph * 2) * 5 : Math.sin(limbT * 1.3) * 3) + (roaring ? -18 : 0) + (down ? 16 : 0)
     const th = Transform.getMutable(js.head)
     th.rotation = Quaternion.slerp(th.rotation, Quaternion.fromEulerDegrees(nod, look, 0), Math.min(1, dt * 8))
-    const sway = Math.sin(limbT * (walking ? 3 : 1.4)) * (walking ? 10 : 6)
+    const sway = Math.sin(limbT * (walking ? 3 : 1.4)) * (walking ? 16 : 9)
     Transform.getMutable(js.tail).rotation = Quaternion.fromEulerDegrees(Math.sin(limbT * 1.1) * 3, sway, 0)
   }
 }

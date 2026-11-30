@@ -53,3 +53,20 @@ yy, xx = np.mgrid[0:n, 0:n] / (n - 1) * 2 - 1
 rr = np.hypot(xx, yy)
 a = np.clip(1 - rr, 0, 1) ** 2.2
 Image.fromarray((np.dstack([np.ones_like(a), np.ones_like(a), np.ones_like(a), a]) * 255).astype(np.uint8), 'RGBA').save('assets/textures/spark.png')
+
+# flame sprite: a licking teardrop flame, hot yellow core -> orange -> red edge (tinted white-ish)
+n = 128
+yy, xx = np.mgrid[0:n, 0:n] / (n - 1)
+cx = 0.5 + 0.04 * np.sin(yy * 9)
+w = 0.34 * np.clip((yy - 0.05) / 0.95, 0, 1) ** 0.6  # narrow at the top, round at the bottom
+w *= np.clip((1.0 - yy) / 0.35, 0, 1) ** 0.4 + 0.6
+d = np.abs(xx - cx) / np.maximum(w, 1e-3)
+body = np.clip(1 - d, 0, 1) * np.clip((yy - 0.02) / 0.25, 0, 1) * np.clip((0.98 - yy) / 0.2, 0, 1)
+noise = fbm(21, 4)[:n, :n] if False else np.asarray(Image.fromarray((fbm(21, 4) * 255).astype(np.uint8)).resize((n, n))) / 255
+heat = np.clip(body * (0.75 + 0.5 * noise), 0, 1)
+R = np.clip(heat * 2.2, 0, 1)
+Gc = np.clip(heat ** 1.4 * 1.5, 0, 1)
+Bc = np.clip(heat ** 3 * 1.2, 0, 1)
+A = np.clip(heat * 1.8, 0, 1)
+Image.fromarray((np.dstack([R, Gc, Bc, A]) * 255).astype(np.uint8), 'RGBA').save('assets/textures/flame.png')
+print('flame ok')
