@@ -32,8 +32,8 @@ export const VORAX_MODEL_SCALE = 1.37 // model units -> rig units (the rig is th
 
 export const ASSETS = {
   // Vorax hangs off his hip pivot; this offset puts the model's centre where the rig expects it.
-  vorax: { src: 'assets/models/vorax_body.glb', scale: VORAX_MODEL_SCALE, offset: [-0.58, 0.27, 0.82], rotation: [0, 0, 0], clips: {} } as AssetSlot,
-  voraxPhase2: { src: 'assets/models/vorax2_body.glb', scale: VORAX_MODEL_SCALE, offset: [-0.58, 0.27, 0.82], rotation: [0, 0, 0], clips: {} } as AssetSlot,
+  vorax: { src: 'assets/models/vorax_rig.glb', scale: VORAX_MODEL_SCALE, offset: [-0.58, 0.27, 0.82], rotation: [0, 0, 0], clips: {} } as AssetSlot,
+  voraxPhase2: { src: 'assets/models/vorax2_rig.glb', scale: VORAX_MODEL_SCALE, offset: [-0.58, 0.27, 0.82], rotation: [0, 0, 0], clips: {} } as AssetSlot,
   // Battlefield: placed by world.ts (position/levelling) — scale/rotation here are applied under that.
   battlefield: { src: 'assets/models/battlefield.glb', scale: 1, rotation: [0, 0, 1.18] } as AssetSlot,
   // Hazards, fitted to a 1 m unit so the game can scale them freely

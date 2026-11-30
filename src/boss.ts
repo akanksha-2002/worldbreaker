@@ -1,5 +1,5 @@
 // VORAX, THE WORLD DEVOURER — rig, animation, five attacks, armour, two phases, Extinction Pulse.
-import { engine, Entity, Transform, MeshCollider, MeshRenderer, GltfContainer, ColliderLayer, Material, MaterialTransparencyMode, ParticleSystem, PBParticleSystem_BlendMode, PBParticleSystem_SimulationSpace } from '@dcl/sdk/ecs'
+import { engine, Entity, Transform, Animator, MeshCollider, MeshRenderer, GltfContainer, ColliderLayer, Material, MaterialTransparencyMode, ParticleSystem, PBParticleSystem_BlendMode, PBParticleSystem_SimulationSpace } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { M, MatDef, applyMat, spawn, setVisible, v, rand, pick, hdist, smooth, angleDiff, yawTo, forwardFromYaw, clamp, groundHeight, P, K, ARENA, SPARK_TEX } from './util'
 import { G, CFG, banner, pip, isAirborne, guide } from './state'
@@ -232,8 +232,11 @@ function buildRig(): Rig {
     stars.push(st)
   }
   // Optional GLB models (see assets.ts). Gameplay points are unaffected.
-  const model1 = MODEL ? buildJointed('vorax', pivot) : null
-  const model2 = MODEL && hasModel('voraxPhase2') ? buildJointed('vorax2', pivot) : null
+  // one skinned mesh with a skeleton (tools/rig_vorax.py): it bends at the joints, no gaps
+  const model1 = MODEL ? model('vorax', pivot) : null
+  const model2 = MODEL && hasModel('voraxPhase2') ? model('voraxPhase2', pivot) : null
+  for (const m of [model1, model2]) if (m) Animator.createOrReplace(m, { states: RIG_CLIPS.map((clip) => ({ clip, playing: true, loop: true, weight: clip === 'idle' ? 1 : 0, speed: 1, shouldReset: false })) })
+  rigModels = [model1, model2].filter((m): m is Entity => !!m)
   if (model1) addChestFurnace(pivot)
   // the old placeholder heart sphere stays hidden on the model (it read as a ball of light)
   if (model1) setVisible(core, false)
@@ -452,6 +455,28 @@ function resetShatter() {
 }
 
 let limbT = 0
+// ---------------------------------------------------------------- skeleton animation (blended clips)
+const RIG_CLIPS = ['idle', 'walk', 'run', 'rear', 'roar', 'down']
+let rigModels: Entity[] = []
+const rigW: number[] = [1, 0, 0, 0, 0, 0]
+/** Picks the clip for what he is doing and cross-fades the clip weights so changes are smooth. */
+function animateRig(dt: number) {
+  const charging = B.attack === 'charge' && B.sub === 'act'
+  const slamWarn = B.state === 'attack' && B.attack === 'slam' && B.sub === 'warn'
+  const roaring = B.state === 'transition' || B.state === 'pulse' || B.state === 'intro' || (B.state === 'attack' && B.sub === 'warn' && (B.attack === 'cannon' || B.attack === 'breath'))
+  const down = B.downUntil > 0 || B.state === 'dying' || B.stunned
+  const want = down ? 'down' : slamWarn ? 'rear' : charging ? 'run' : roaring ? 'roar' : B.walking ? 'walk' : 'idle'
+  const k = Math.min(1, dt * 7)
+  for (let i = 0; i < RIG_CLIPS.length; i++) rigW[i] += ((RIG_CLIPS[i] === want ? 1 : 0) - rigW[i]) * k
+  for (const m of rigModels) {
+    const a = Animator.getMutableOrNull(m)
+    if (!a) continue
+    for (let i = 0; i < a.states.length && i < rigW.length; i++) {
+      a.states[i].weight = rigW[i]
+      if (RIG_CLIPS[i] === 'walk') a.states[i].speed = 1.1
+    }
+  }
+}
 /** Walk cycle (diagonal pairs), head sway and nods, a lazy tail, and attack poses. */
 function animateLimbs(dt: number) {
   limbT += dt
@@ -1967,7 +1992,7 @@ function animate(dt: number) {
   root.rotation = yawQ()
   root.scale = v(B.scale, B.scale, B.scale)
   updatePresence()
-  if (MODEL && shatterT < 0) animateLimbs(dt)
+  if (MODEL && shatterT < 0) animateRig(dt)
   updateShatter(dt)
   const sway = B.walking ? Math.sin(B.legPhase) * 2.2 : 0
   Transform.getMutable(R.pivot).rotation = Quaternion.fromEulerDegrees(B.pitch + B.recoil * -8 + B.stagger * 12 + breathe * 0.4, 0, Math.sin(G.now * 30) * B.stagger * 3 + sway)
