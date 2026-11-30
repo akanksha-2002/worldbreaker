@@ -4,11 +4,11 @@
 
 **Break the world. Become its weapon.**
 
-A five-minute final boss fight in the Genesis Sanctuary, built for the [Game Over 2026](https://itch.io/jam/game-over-2026) jam, running in the Decentraland World **`rgl45dcl.eth`**.
+A five-minute final boss fight in the Genesis Sanctuary, built for the [Game Over 2026](https://itch.io/jam/game-over-2026) jam, running in the Decentraland World **`rgl45.dcl.eth`**.
 
 Vorax, the ancient guardian of the Genesis Heart, has started devouring the kingdom of Auralis. You don't carry a weapon. You smash the valley into fragments and throw them, reflect his own magic back at him, and burn away his corruption. Everything Vorax destroys gives you a new way to fight back.
 
-▶ **Play:** https://decentraland.org/jump?realm=rgl45dcl.eth
+▶ **Play:** https://decentraland.org/jump?realm=rgl45.dcl.eth
 
 ## Controls
 
@@ -68,7 +68,7 @@ npm run build      # type-check + bundle
 
 ## Deploying
 
-The scene is configured for the World `rgl45dcl.eth` (`scene.json` → `worldConfiguration`). Follow the Game Jam's RGL World deployment instructions, or from the command line:
+The scene is configured for the World `rgl45.dcl.eth` (`scene.json` → `worldConfiguration`). Follow the Game Jam's RGL World deployment instructions, or from the command line:
 
 ```bash
 npx @dcl/sdk-commands build --production
