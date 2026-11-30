@@ -1,5 +1,5 @@
 // Lightweight scripted visual effects: debris, shock rings, flashes, floating text.
-import { engine, Entity, Transform, TextShape, Billboard, BillboardMode, MeshRenderer, Material, MaterialTransparencyMode } from '@dcl/sdk/ecs'
+import { engine, Entity, Transform, TextShape, Billboard, BillboardMode, MeshRenderer, Material, MaterialTransparencyMode, ParticleSystem, PBParticleSystem_BlendMode, PBParticleSystem_SimulationSpace } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { M, MatDef, applyMat, spawn, setVisible, v, rand, groundHeight } from './util'
 
@@ -24,20 +24,54 @@ function getDebris(): Debris {
   return best
 }
 
+// Bursts are particle puffs (no flying cubes): earthy materials make soft dust clouds, glowing
+// ones make sparks. A small pool of emitters is fired in turn; each emits for a moment, then stops.
+type Puff = { e: Entity; stopAt: number }
+const puffs: Puff[] = []
+let puffNext = 0
+let effT = 0
+function puffEmitter(): Puff {
+  if (puffs.length < 18) {
+    const e = engine.addEntity()
+    Transform.create(e, { position: v(0, -20, 0) })
+    ParticleSystem.create(e, { rate: 0, maxParticles: 60 })
+    puffs.push({ e, stopAt: 0 })
+    return puffs[puffs.length - 1]
+  }
+  const p = puffs[puffNext]
+  puffNext = (puffNext + 1) % puffs.length
+  return p
+}
+
 export function burst(pos: Vector3, count: number, m: MatDef, speed = 6, size = 0.3, up = 6, life = 1.4) {
-  for (let i = 0; i < count; i++) {
-    const d = getDebris()
-    d.active = true
-    d.pos = v(pos.x, pos.y, pos.z)
-    const a = Math.random() * Math.PI * 2
-    const s = speed * rand(0.4, 1)
-    d.vel = v(Math.cos(a) * s, up * rand(0.5, 1.2), Math.sin(a) * s)
-    d.spin = v(rand(-400, 400), rand(-400, 400), rand(-400, 400))
-    d.rot = v(rand(0, 360), rand(0, 360), 0)
-    d.size = size * rand(0.6, 1.3)
-    d.life = life * rand(0.7, 1.2)
-    applyMat(d.e, m)
-    setVisible(d.e, true)
+  const glowing = !!m.e && (m.ei ?? 1) > 0.5
+  const p = puffEmitter()
+  Transform.getMutable(p.e).position = v(pos.x, pos.y, pos.z)
+  const c = glowing ? Color4.create(m.e!.r, m.e!.g, m.e!.b, 1) : Color4.create(m.c.r, m.c.g, m.c.b, 0.7)
+  const burstDur = 0.12
+  ParticleSystem.createOrReplace(p.e, {
+    texture: { src: 'assets/textures/spark.png' },
+    blendMode: glowing ? PBParticleSystem_BlendMode.PSB_ADD : PBParticleSystem_BlendMode.PSB_ALPHA,
+    simulationSpace: PBParticleSystem_SimulationSpace.PSS_WORLD,
+    rate: Math.max(10, (glowing ? count : count * 1.5) / burstDur),
+    lifetime: life * (glowing ? 0.6 : 0.9),
+    maxParticles: 60,
+    initialSize: glowing ? { start: size * 0.6, end: size * 1.1 } : { start: size * 2, end: size * 3.5 },
+    sizeOverTime: glowing ? { start: 1, end: 0 } : { start: 0.6, end: 1.8 },
+    initialVelocitySpeed: glowing ? { start: speed * 0.5, end: speed * 1.1 } : { start: speed * 0.2, end: speed * 0.5 },
+    gravity: glowing ? Math.max(2, up * 0.8) : -0.4,
+    initialColor: { start: c, end: c },
+    colorOverTime: { start: Color4.create(1, 1, 1, glowing ? 1 : 0.8), end: Color4.create(1, 1, 1, 0) },
+    shape: ParticleSystem.Shape.Sphere({ radius: Math.max(0.2, size) })
+  })
+  p.stopAt = effT + burstDur
+}
+
+function updatePuffs(dt: number) {
+  effT += dt
+  for (const p of puffs) if (p.stopAt > 0 && effT >= p.stopAt) {
+    p.stopAt = 0
+    ParticleSystem.getMutable(p.e).rate = 0
   }
 }
 
@@ -46,7 +80,7 @@ type Flyer = { e: Entity; from: Vector3; to: () => Vector3; t: number; dur: numb
 const flyers: Flyer[] = []
 
 export function flyInto(from: Vector3, to: () => Vector3, m: MatDef, dur = 1.4, size = 0.7, make?: (e: Entity) => void) {
-  const e = make ? spawn({ pos: from, scale: size, euler: [rand(0, 90), rand(0, 90), 0] }) : spawn({ shape: 'box', pos: from, scale: size, m, euler: [rand(0, 90), rand(0, 90), 0] })
+  const e = make ? spawn({ pos: from, scale: size, euler: [rand(0, 90), rand(0, 90), 0] }) : spawn({ shape: 'sphere', pos: from, scale: size * 0.6, m })
   if (make) make(e)
   flyers.push({ e, from: v(from.x, from.y, from.z), to, t: 0, dur, size, arc: rand(3, 7) })
 }
@@ -220,6 +254,7 @@ export function clearEffects() {
 }
 
 export function effectsSystem(dt: number) {
+  updatePuffs(dt)
   updateFireRings(dt)
   terrainFxSystem(dt)
   // debris
