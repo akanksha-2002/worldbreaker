@@ -5,6 +5,8 @@ import {
   Transform,
   AvatarAttach,
   AvatarModifierArea,
+  Material,
+  MaterialTransparencyMode,
   Animator,
   Billboard,
   BillboardMode,
@@ -24,7 +26,7 @@ import { isMobile } from '@dcl/sdk/platform'
 import { M, MatDef, mat, applyMat, spawn, setVisible, v, smooth, groundHeight, SPARK_TEX } from './util'
 import { G, CFG, Form, pip, isAirborne } from './state'
 import { lightFlash } from './atmosphere'
-import { burst, disc, flash, popup, shockRing, crater } from './effects'
+import { burst, disc, flash, popup, shockRing, crater, impactBurst } from './effects'
 import { sfx } from './audio'
 import { smashAt, spawnPickup } from './destructibles'
 import { model, hasModel } from './assets'
@@ -43,6 +45,10 @@ let gauntletR: Entity[] = []
 let heart: Entity
 let aura: Entity
 let field: Entity
+let shellA: Entity
+let shellB: Entity
+let shieldSparks: Entity
+let shieldShown = false
 let shoulderStones: Entity[] = []
 let pipRoot: Entity
 let pipTail: Entity[] = []
@@ -115,7 +121,12 @@ function joint(parent: Entity, gx: number, gy: number, key: 'mokiArmL' | 'mokiAr
   return j
 }
 
-const MOKI_CLIPS = ['idle', 'walk', 'punchL', 'punchR', 'jump', 'cheer', 'raise']
+const MOKI_CLIPS = ['idle', 'walk', 'punchL', 'punchR', 'jump', 'cheer', 'raise', 'jabL', 'jabR']
+const ONE_SHOT = ['jabL', 'jabR']
+let jabStart = -1 // clip index to restart this frame
+let jabT = 9
+let jabClip = 'jabR'
+let punchFxAt = -1
 let mokiRigs: Entity[] = [] // [titan, volt] skinned models
 const mokiW: number[] = MOKI_CLIPS.map((c) => (c === 'idle' ? 1 : 0))
 let jumpAmt = 0
@@ -132,7 +143,7 @@ function buildMoki(): boolean {
   for (const key of ['mokiTitanRig', 'mokiVoltRig'] as const) {
     const m = model(key, mokiBody)
     if (!m) continue
-    Animator.createOrReplace(m, { states: MOKI_CLIPS.map((clip) => ({ clip, playing: true, loop: true, weight: clip === 'idle' ? 1 : 0, speed: 1, shouldReset: false })) })
+    Animator.createOrReplace(m, { states: MOKI_CLIPS.map((clip) => ({ clip, playing: !ONE_SHOT.includes(clip), loop: !ONE_SHOT.includes(clip), weight: clip === 'idle' ? 1 : 0, speed: 1, shouldReset: false })) })
     mokiRigs.push(m)
   }
   if (mokiRigs[1]) setVisible(mokiRigs[1], false)
@@ -155,11 +166,16 @@ function pushMokiWeights(walkSpeed: number) {
     if (!a) continue
     for (let i = 0; i < a.states.length && i < mokiW.length; i++) {
       a.states[i].weight = mokiW[i]
+      if (ONE_SHOT.includes(MOKI_CLIPS[i])) {
+        a.states[i].shouldReset = i === jabStart
+        if (i === jabStart) a.states[i].playing = true
+      }
       if (MOKI_CLIPS[i] === 'walk') a.states[i].speed = Math.max(0.3, walkSpeed)
     }
   }
 }
 function setMokiWeights(clip: string, k: number, speed: number) {
+  jabT = 9
   for (let i = 0; i < mokiW.length; i++) mokiW[i] = MOKI_CLIPS[i] === clip ? k : 0
   pushMokiWeights(speed)
 }
@@ -174,6 +190,28 @@ export function mokiVictory() {
 function mokiPunch() {
   punchT = 1
   punchSide = 1 - punchSide
+  // side 0 is Decentraland's -X fist = the model's +X ("R") arm
+  jabClip = punchSide === 0 ? 'jabR' : 'jabL'
+  jabStart = MOKI_CLIPS.indexOf(jabClip)
+  jabT = 0
+  punchFxAt = G.now + 0.12 // when the fist snaps out
+}
+
+/** Where Moki's punching fist is in the world, and which way it is going. */
+function fistWorld(): { pos: Vector3; dir: Vector3 } {
+  const t = Transform.get(engine.PlayerEntity)
+  const dir = Vector3.rotate(Vector3.Forward(), t.rotation)
+  const right = Vector3.rotate(Vector3.Right(), t.rotation)
+  const side = punchSide === 0 ? -0.3 : 0.3
+  return { pos: v(t.position.x + dir.x * 1.2 + right.x * side, t.position.y + 1.05, t.position.z + dir.z * 1.2 + right.z * side), dir }
+}
+
+/** The punch lands in the air: a ring of force bursts off the fist with sparks and a flash. */
+function punchFx() {
+  const { pos, dir } = fistWorld()
+  const volt = G.form === 'volt'
+  impactBurst(pos, dir, 1.3, volt ? Color4.create(0.4, 0.9, 1, 1) : Color4.create(1, 0.72, 0.3, 1), volt ? M.voltPerfect : M.crystalGold)
+  lightFlash(pos, volt ? Color3.create(0.4, 0.85, 1) : Color3.create(1, 0.7, 0.35), 14000, 0.18)
 }
 
 function animateMoki(dt: number) {
@@ -209,8 +247,9 @@ function animateMoki(dt: number) {
   if (air && !wasAirSnd) sfx('moki_jump', 0.6)
   wasAirSnd = air
   const tb = Transform.getMutable(mokiBody)
-  tb.position = v(0, bob - landT * 0.1, 0)
-  tb.rotation = Quaternion.fromEulerDegrees(moveAmt * 7 + punch * 8 + (air ? -4 : 0), punch * (punchSide ? -14 : 14), s * 3 * moveAmt)
+  // the whole body drives into the punch: a lunge forward and a twist of the shoulders
+  tb.position = v(0, bob - landT * 0.1, punch * 0.28)
+  tb.rotation = Quaternion.fromEulerDegrees(moveAmt * 7 + punch * 10 + (air ? -4 : 0), punch * (punchSide ? -22 : 22), s * 3 * moveAmt)
   tb.scale = v(1 + landT * 0.05, 1 - landT * 0.1, 1 + landT * 0.05)
   if (mokiRigs.length) {
     // blend the baked clips: idle <-> walk by speed, then jump and punch overlays
@@ -219,8 +258,17 @@ function animateMoki(dt: number) {
     mokiW[0] = 1 - moveAmt
     mokiW[1] = moveAmt
     overlay(MOKI_CLIPS.indexOf('jump'), jumpAmt * 0.85)
-    if (punchT > 0) overlay(MOKI_CLIPS.indexOf(punchSide === 0 ? 'punchR' : 'punchL'), punch)
+    if (jabT < 0.5) {
+      jabT += dt
+      const k = jabT < 0.04 ? jabT / 0.04 : jabT < 0.32 ? 1 : Math.max(0, 1 - (jabT - 0.32) / 0.15)
+      overlay(MOKI_CLIPS.indexOf(jabClip), k)
+    }
+    if (punchFxAt > 0 && G.now >= punchFxAt) {
+      punchFxAt = -1
+      punchFx()
+    }
     pushMokiWeights((2 + speed * 1.7) / ((2 * Math.PI) / 0.6))
+    jabStart = -1
     return
   }
   const stride = 48 * moveAmt
@@ -270,7 +318,28 @@ export function buildPlayerVisuals() {
   heart = spawn({ shape: 'box', parent: engine.PlayerEntity, pos: v(0, 1.3, 0.22), scale: v(0.12, 0.12, 0.12), euler: [45, 0, 45], m: M.crystalCyan })
   aura = spawn({ shape: 'cyl', parent: engine.PlayerEntity, pos: v(0, 0.05, 0), scale: v(1.6, 0.03, 1.6), m: M.titanRing })
   setVisible(aura, false) // the flat disc read as clutter; the fists carry the form colour now
-  field = spawn({ shape: 'sphere', parent: engine.PlayerEntity, pos: v(0, 1.0, 0), scale: 3.2, m: M.voltField })
+  // Volt energy shield: two shells of crackling lightning (no solid ball) plus sparks on the surface
+  field = spawn({ parent: engine.PlayerEntity, pos: v(0, 1.0, 0) })
+  shellA = spawn({ parent: field })
+  MeshRenderer.setSphere(shellA)
+  shellB = spawn({ parent: field })
+  MeshRenderer.setSphere(shellB)
+  shieldSparks = spawn({ parent: field })
+  ParticleSystem.create(shieldSparks, {
+    active: false,
+    texture: SPARK_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ADD,
+    rate: 70,
+    lifetime: 0.28,
+    maxParticles: 40,
+    initialSize: { start: 0.07, end: 0.16 },
+    sizeOverTime: { start: 1, end: 0 },
+    initialVelocitySpeed: { start: 0.2, end: 0.8 },
+    gravity: 0,
+    initialColor: { start: Color4.create(0.85, 1, 1, 1), end: Color4.create(0.35, 0.85, 1, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(1, 1, 1, 0) },
+    shape: ParticleSystem.Shape.Sphere({ radius: 1.55 })
+  })
   setVisible(field, false)
   // Pip
   // Pip: a tiny hovering golden spirit (about 0.22 m) — no face, just light
@@ -567,12 +636,35 @@ export function playerSystem(dt: number): { pressedE: boolean } {
   const pop = 1 + transformT * 2.4
   for (const h of hands) Transform.getMutable(h.pop).scale = v(pop, pop, pop)
   const fieldOn = voltFieldActive()
-  setVisible(field, fieldOn)
+  if (fieldOn !== shieldShown) {
+    shieldShown = fieldOn
+    setVisible(field, fieldOn)
+    ParticleSystem.getMutable(shieldSparks).active = fieldOn
+  }
   if (fieldOn) {
     const perfect = fieldAge >= CFG.perfectStart && fieldAge <= CFG.perfectEnd
-    applyMat(field, perfect ? M.voltPerfect : M.voltField)
-    const s = 3.2 + Math.sin(fieldAge * 30) * 0.08
+    // snaps open, then crackles: the arcs crawl over the surface and flicker
+    const grow = Math.min(1, fieldAge / 0.1)
+    const s = (2.4 + 0.8 * grow) * (1 + Math.sin(fieldAge * 30) * 0.015)
     Transform.getMutable(field).scale = v(s, s, s)
+    Transform.getMutable(shellA).rotation = Quaternion.fromEulerDegrees(20, fieldAge * 160, 0)
+    Transform.getMutable(shellB).rotation = Quaternion.fromEulerDegrees(-35, -fieldAge * 210, 15)
+    Transform.getMutable(shellB).scale = v(0.92, 0.92, 0.92)
+    const flick = 0.65 + 0.35 * Math.random()
+    for (const [e, tex, off] of [
+      [shellA, 'assets/textures/volt_shield_a.png', fieldAge * 0.9],
+      [shellB, 'assets/textures/volt_shield_b.png', -fieldAge * 1.3]
+    ] as [Entity, string, number][]) {
+      const t = Material.Texture.Common({ src: tex, offset: { x: off, y: off * 0.3 } })
+      Material.setPbrMaterial(e, {
+        texture: t,
+        emissiveTexture: t,
+        albedoColor: perfect ? Color4.create(1, 1, 1, flick) : Color4.create(0.55, 0.95, 1, flick * 0.85),
+        emissiveColor: perfect ? Color4.create(0.9, 1, 1, 1) : Color4.create(0.3, 0.85, 1, 1),
+        emissiveIntensity: perfect ? 6 : 3.5,
+        transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND
+      })
+    }
   }
   Transform.getMutable(aura).scale = v(1.3 + Math.sin(G.now * 3) * 0.08, 0.02, 1.3 + Math.sin(G.now * 3) * 0.08)
   Transform.getMutable(heart).rotation = Quaternion.fromEulerDegrees(45, G.now * 120, 45)

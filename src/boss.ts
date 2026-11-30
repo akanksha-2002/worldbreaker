@@ -3,7 +3,7 @@ import { engine, Entity, Transform, Animator, MeshCollider, MeshRenderer, GltfCo
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { M, MatDef, applyMat, spawn, setVisible, v, rand, pick, hdist, smooth, angleDiff, yawTo, forwardFromYaw, clamp, groundHeight, P, K, ARENA, SPARK_TEX } from './util'
 import { G, CFG, banner, pip, isAirborne, guide } from './state'
-import { fireRing, burst, flash, flyInto, popup, shockRing, crater, disc } from './effects'
+import { fireRing, burst, flash, flyInto, popup, shockRing, crater, disc, impactBurst } from './effects'
 import { moltenWallLine, crystalEruption, clearHazards } from './hazards'
 import { sfx, music } from './audio'
 import { fireBossProjectile, spawnFragment, setUltimateMissHandler, clearBossProjectiles, hasLiveUltimate } from './combat'
@@ -766,6 +766,12 @@ function dealDamage(n: number, at: Vector3, label?: string) {
 }
 
 export function bossTakeHit(h: Hit) {
+  // thrown stones and reflected balls burst on impact too (punches do this in bossSmash)
+  if (h.kind !== 'smash' && MODEL) {
+    const pt = Transform.getOrNull(engine.PlayerEntity)
+    const d = pt ? Vector3.normalize(v(pt.position.x - h.pos.x, 0, pt.position.z - h.pos.z)) : v(0, 0, -1)
+    impactBurst(h.pos, Vector3.scale(d, -1), h.dmg >= 25 ? 3.2 : 2.4, Color4.create(1, 0.62, 0.25, 1), M.crystalGold)
+  }
   if (h.kind === 'fragment') markFormUsed('titan')
   if (B.state === 'hidden' || B.state === 'intro' || B.state === 'transition' || B.state === 'dying' || B.state === 'gone') {
     clank(h.pos, 'NO EFFECT')
@@ -877,7 +883,17 @@ export function bossSmash(playerPos: Vector3): boolean {
   if (!bossVisible()) return false
   const core = bossCorePos()
   if (hdist(playerPos, core) > 5.5 * B.scale) return false
-  if (G.phase === 1 && !G.coreExposed) {
+  // the punch lands on his body: a shockwave bursts off him towards you, sparks, light, recoil
+  const toP = Vector3.normalize(v(playerPos.x - core.x, 0, playerPos.z - core.z))
+  const hitAt = v(core.x + toP.x * 1.1 * B.scale, core.y, core.z + toP.z * 1.1 * B.scale)
+  const armoured = G.phase === 1 && !G.coreExposed
+  impactBurst(hitAt, Vector3.scale(toP, -1), armoured ? 2.2 : 3, armoured ? Color4.create(1, 0.85, 0.6, 1) : Color4.create(1, 0.6, 0.2, 1), M.crystalGold)
+  burst(hitAt, 10, M.dust, 4, 0.5, 2, 0.8)
+  lightFlash(hitAt, Color3.create(1, 0.7, 0.35), armoured ? 30000 : 55000, 0.25)
+  B.recoil = Math.max(B.recoil, armoured ? 0.5 : 1)
+  B.shake = Math.max(B.shake, 0.5)
+  B.freeze = Math.max(B.freeze, 0.08)
+  if (armoured) {
     clank(core, 'TOO THICK!')
     pip('Fists bounce off his armour! Throw fragments at the plates!', 2, 3)
     return true

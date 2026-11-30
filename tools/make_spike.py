@@ -4,6 +4,7 @@
 - assets/textures/shock_ring.png : a fiery shockwave ring (phase II transformation)
 Run from the project root: python3 tools/make_spike.py
 """
+import sys
 import io
 import numpy as np
 import trimesh
@@ -137,3 +138,49 @@ lum = np.clip(a[..., :3].max(-1), 0, 1)
 w = np.dstack([lum, lum, lum, a[..., 3]])
 Image.fromarray((w * 255).astype(np.uint8), 'RGBA').save('assets/textures/shock_ring_w.png')
 print('white ring ok')
+
+
+def volt_shield(seed, path):
+    """Branching lightning arcs on a transparent canvas (wraps horizontally): the Volt energy shield."""
+    from PIL import ImageDraw
+    g = np.random.default_rng(seed)
+    W, H = 1024, 512
+    im = Image.new('L', (W * 3, H), 0)
+    d = ImageDraw.Draw(im)
+
+    def bolt(x0, y0, x1, y1, w, depth):
+        pts = [(x0, y0), (x1, y1)]
+        disp = np.hypot(x1 - x0, y1 - y0) * 0.22
+        for _ in range(6):
+            nxt = [pts[0]]
+            for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+                mx, my = (ax + bx) / 2 + g.normal(0, disp), (ay + by) / 2 + g.normal(0, disp)
+                nxt += [(mx, my), (bx, by)]
+            pts = nxt
+            disp *= 0.55
+        d.line(pts, fill=255, width=w)
+        if depth > 0:
+            for _ in range(g.integers(1, 3)):
+                i = g.integers(len(pts) // 4, len(pts) - 1)
+                ax, ay = pts[i]
+                ang = g.uniform(0, 2 * np.pi)
+                ln = g.uniform(40, 120)
+                bolt(ax, ay, ax + np.cos(ang) * ln, ay + np.sin(ang) * ln, max(1, w - 1), depth - 1)
+    for _ in range(26):
+        x0, y0 = g.uniform(W, 2 * W), g.uniform(20, H - 20)
+        ang = g.uniform(0, 2 * np.pi)
+        ln = g.uniform(120, 320)
+        bolt(x0, y0, x0 + np.cos(ang) * ln, y0 + np.sin(ang) * ln, 3, 2)
+    a = np.asarray(im).astype(float) / 255
+    a = a[:, :W] + a[:, W:2 * W] + a[:, 2 * W:]  # wrap
+    core = np.clip(a, 0, 1)
+    glow = np.asarray(Image.fromarray((core * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(6))).astype(float) / 255
+    k = np.clip(core * 0.9 + glow * 1.6, 0, 1)
+    rgb = np.dstack([0.55 + 0.45 * core, 0.9 + 0.1 * core, np.ones_like(core)])  # white-hot core, cyan halo
+    Image.fromarray((np.dstack([rgb, k]) * 255).astype(np.uint8), 'RGBA').save(path)
+
+
+if __name__ == '__main__' and 'shield' in sys.argv:
+    volt_shield(3, 'assets/textures/volt_shield_a.png')
+    volt_shield(8, 'assets/textures/volt_shield_b.png')
+    print('shield textures ok')

@@ -143,11 +143,27 @@ type Flash = { e: Entity; pos: Vector3; size: number; t: number; dur: number }
 const flashes: Flash[] = []
 const flashPool: Entity[] = []
 
+/** A flash of light: a soft bloom of glowing sprites (never a solid sphere). */
 export function flash(pos: Vector3, size: number, m: MatDef = M.white, dur = 0.35) {
-  const e = flashPool.pop() ?? spawn({ shape: 'sphere', pos: v(0, -20, 0) })
-  applyMat(e, m)
-  setVisible(e, true)
-  flashes.push({ e, pos: v(pos.x, pos.y, pos.z), size, t: 0, dur })
+  const p = puffEmitter()
+  Transform.getMutable(p.e).position = v(pos.x, pos.y, pos.z)
+  const c = m.e ? Color4.create(Math.min(1, m.e.r * 1.1), Math.min(1, m.e.g * 1.1), Math.min(1, m.e.b * 1.1), 0.9) : Color4.create(m.c.r, m.c.g, m.c.b, 0.8)
+  ParticleSystem.createOrReplace(p.e, {
+    texture: { src: 'assets/textures/spark.png' },
+    blendMode: PBParticleSystem_BlendMode.PSB_ADD,
+    simulationSpace: PBParticleSystem_SimulationSpace.PSS_WORLD,
+    rate: 90,
+    lifetime: Math.max(0.15, dur),
+    maxParticles: 12,
+    initialSize: { start: size * 0.7, end: size * 1.1 },
+    sizeOverTime: { start: 0.6, end: 1.4 },
+    initialVelocitySpeed: { start: 0, end: 0.3 },
+    gravity: 0,
+    initialColor: { start: c, end: c },
+    colorOverTime: { start: Color4.create(1, 1, 1, 0.9), end: Color4.create(1, 1, 1, 0) },
+    shape: ParticleSystem.Shape.Point({})
+  })
+  p.stopAt = effT + 0.06
 }
 
 // ---------------------------------------------------------------- floating text
@@ -178,10 +194,10 @@ export function popup(pos: Vector3, text: string, color: Color4 = Color4.White()
 
 // ---------------------------------------------------------------- fire shockwaves (textured)
 // A ragged ring of fire racing across the floor, fading as it grows.
-type FireRing = { e: Entity; center: Vector3; r0: number; r1: number; t: number; dur: number; delay: number; tint: Color4; tex: string; linear: boolean }
+type FireRing = { e: Entity; center: Vector3; r0: number; r1: number; t: number; dur: number; delay: number; tint: Color4; tex: string; linear: boolean; rot?: Quaternion }
 const fireRings: FireRing[] = []
 const fireRingPool: Entity[] = []
-export function fireRing(center: Vector3, r1: number, dur = 1.2, delay = 0, tint: Color4 = Color4.create(1, 0.55, 0.2, 1), r0 = 0.5, linear = false) {
+export function fireRing(center: Vector3, r1: number, dur = 1.2, delay = 0, tint: Color4 = Color4.create(1, 0.55, 0.2, 1), r0 = 0.5, linear = false, rot?: Quaternion) {
   let e = fireRingPool.pop()
   if (!e) {
     e = spawn({ pos: v(0, -20, 0) })
@@ -190,7 +206,7 @@ export function fireRing(center: Vector3, r1: number, dur = 1.2, delay = 0, tint
   setVisible(e, false)
   // warm tints use the fiery texture; cool ones (Volt) use the white version so the colour stays clean
   const tex = tint.b > tint.r ? 'assets/textures/shock_ring_w.png' : 'assets/textures/shock_ring.png'
-  fireRings.push({ e, center: v(center.x, center.y, center.z), r0, r1, t: -delay, dur, delay, tint, tex, linear })
+  fireRings.push({ e, center: v(center.x, center.y, center.z), r0, r1, t: -delay, dur, delay, tint, tex, linear, rot })
 }
 function updateFireRings(dt: number) {
   for (let i = fireRings.length - 1; i >= 0; i--) {
@@ -203,8 +219,8 @@ function updateFireRings(dt: number) {
     const a = 1 - k * k
     setVisible(f.e, true)
     const t = Transform.getMutable(f.e)
-    t.position = v(f.center.x, f.center.y + 0.12 + i * 0.01, f.center.z)
-    t.rotation = Quaternion.fromEulerDegrees(90, f.t * 25, 0)
+    t.position = f.rot ? v(f.center.x, f.center.y, f.center.z) : v(f.center.x, f.center.y + 0.12 + i * 0.01, f.center.z)
+    t.rotation = f.rot ? Quaternion.multiply(f.rot, Quaternion.fromEulerDegrees(0, 0, f.t * 90)) : Quaternion.fromEulerDegrees(90, f.t * 25, 0)
     t.scale = v(r * 2, r * 2, 1)
     Material.setPbrMaterial(f.e, {
       texture: Material.Texture.Common({ src: f.tex }),
@@ -221,6 +237,14 @@ function updateFireRings(dt: number) {
       fireRings.splice(i, 1)
     }
   }
+}
+
+/** A shockwave burst facing `dir` (a ring of force punched through the air), plus sparks and light. */
+export function impactBurst(at: Vector3, dir: Vector3, size: number, tint: Color4, sparks: MatDef) {
+  const rot = Quaternion.fromLookAt(v(0, 0, 0), dir)
+  fireRing(at, size, 0.28, 0, tint, size * 0.15, false, rot)
+  fireRing(at, size * 1.6, 0.4, 0.05, Color4.create(tint.r, tint.g, tint.b, 1), size * 0.3, false, rot)
+  burst(at, Math.round(8 + size * 6), sparks, 5 + size * 3, 0.16, 3, 0.5)
 }
 
 export function clearEffects() {
