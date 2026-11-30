@@ -53,11 +53,11 @@ const sfxIndex = new Map<string, number>()
 const musicEntities = new Map<string, Entity>()
 let currentMusic: MusicName | null = null
 const musicVolume: Record<MusicName, number> = {
-  title: 0.45,
-  phase1: 0.5,
-  phase2: 0.55,
-  pulse: 0.6,
-  victory: 0.6
+  title: 0.6,
+  phase1: 1, // the fight music is the backbone of the fight: full volume
+  phase2: 1,
+  pulse: 0.8,
+  victory: 1
 }
 
 // Sounds that may overlap themselves get two voices.

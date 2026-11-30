@@ -94,7 +94,6 @@ function onRestore() {
   clearArena()
   setWorldMood(2)
   setMood('victory')
-  sfx('victory')
   banner('THE WORLD HAS BEEN SAVED', 'From destruction, life returns.', 5)
 }
 
@@ -183,7 +182,8 @@ export function encounterSystem(dt: number, pressedE: boolean) {
     return
   }
   if (G.mode === 'victory') {
-    if (restoredAt > 0 && !victoryMusicPlayed && G.now - restoredAt > 1.2) {
+    // the fanfare bursts in at the climax of his death (when the rays flare), not after the cinematic
+    if (!victoryMusicPlayed && G.now - victoryAt > 4.2) {
       victoryMusicPlayed = true
       music('victory')
     }
