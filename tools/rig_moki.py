@@ -119,7 +119,24 @@ def clips():
     }
 
 
-def build(moki, gauntlet, out):
+VOLT_GLOW = np.array([0.31, 0.88, 0.87])  # the Volt gauntlets' emissive colour
+
+
+def volt_skin(d):
+    """Recolours Moki to match the Volt gauntlets: dark blue-steel stone with cyan energy glowing
+    through the raised plates."""
+    a = np.asarray(d['base']).astype(float) / 255
+    lum = a.mean(-1, keepdims=True)
+    base = np.clip(lum * np.array([0.55, 0.78, 0.85]) * 1.05 + 0.02, 0, 1)
+    hi = np.clip((lum - 0.42) / 0.4, 0, 1) ** 1.6  # the lighter plates carry the charge
+    glow = np.clip(hi * VOLT_GLOW * 0.9, 0, 1)
+    d = dict(d)
+    d['base'] = Image.fromarray((base * 255).astype(np.uint8))
+    d['emis'] = Image.fromarray((glow * 255).astype(np.uint8))
+    return d
+
+
+def build(moki, gauntlet, out, volt=False):
     buf = bytearray()
     g = G.GLTF2()
     g.asset = G.Asset(version='2.0', generator='worldbreaker rig_moki.py')
@@ -156,6 +173,8 @@ def build(moki, gauntlet, out):
         return len(g.materials) - 1
 
     mk = read(moki)
+    if volt:
+        mk = volt_skin(mk)
     gl = read(gauntlet)
     J, W = weights(mk['V'], mk['F'])
     m0 = material(mk, 'moki')
@@ -207,4 +226,4 @@ def build(moki, gauntlet, out):
 
 if __name__ == '__main__':
     build('art/moki.glb', 'assets/models/gauntlet_titan.glb', 'assets/models/moki_titan_rig.glb')
-    build('art/moki.glb', 'assets/models/gauntlet_volt.glb', 'assets/models/moki_volt_rig.glb')
+    build('art/moki.glb', 'assets/models/gauntlet_volt.glb', 'assets/models/moki_volt_rig.glb', volt=True)
