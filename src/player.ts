@@ -5,6 +5,9 @@ import {
   Transform,
   AvatarAttach,
   AvatarModifierArea,
+  Billboard,
+  BillboardMode,
+  MeshRenderer,
   AvatarModifierType,
   AvatarAnchorPointType,
   inputSystem,
@@ -17,7 +20,7 @@ import {
 } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { isMobile } from '@dcl/sdk/platform'
-import { M, MatDef, applyMat, spawn, setVisible, v, smooth, groundHeight, SPARK_TEX } from './util'
+import { M, MatDef, mat, applyMat, spawn, setVisible, v, smooth, groundHeight, SPARK_TEX } from './util'
 import { G, CFG, Form, pip, isAirborne } from './state'
 import { lightFlash } from './atmosphere'
 import { burst, disc, flash, popup, shockRing, crater } from './effects'
@@ -98,6 +101,15 @@ function buildMoki(): boolean {
   mokiBody = spawn({ parent: mokiRig })
   const torso = spawn({ parent: mokiBody, pos: v(0, HIP_Y, 0) })
   model('mokiBody', torso)
+  // a small life bar floating over his head (always faces the camera)
+  hpBar = spawn({ parent: mokiRig, pos: v(0, 2.15, 0) })
+  Billboard.create(hpBar, { billboardMode: BillboardMode.BM_Y })
+  for (let i = 0; i < CFG.maxHearts; i++) {
+    const w = 1.04 / CFG.maxHearts
+    const seg = spawn({ parent: hpBar, pos: v(-0.52 + w * (i + 0.5), 0, 0), scale: v(w * 0.86, 0.13, 1) })
+    MeshRenderer.setPlane(seg)
+    hpSegs.push(seg)
+  }
   arms.push(joint(mokiBody, 0.068, 0.06, 'mokiArmR'), joint(mokiBody, -0.068, 0.06, 'mokiArmL'))
   legs.push(joint(mokiBody, 0.038, -0.045, 'mokiLegR'), joint(mokiBody, -0.038, -0.045, 'mokiLegL'))
   return true
@@ -108,6 +120,24 @@ function mokiFist(side: number): Vector3 {
   return v((side ? 1 : -1) * 0.017 * MS, -0.11 * MS, 0.03 * MS)
 }
 
+const HP_ON = mat('#E0442A', { glow: '#FF3A1A', ei: 1.4 })
+const HP_LOW = mat('#FF2A10', { glow: '#FF1A00', ei: 2.5 })
+const HP_OFF = mat('#2A221A', { a: 0.85 })
+let hpBar: Entity | null = null
+const hpSegs: Entity[] = []
+let hpShown = -1
+
+function updateHpBar() {
+  if (!hpBar) return
+  const show = G.mode === 'fight'
+  const key = show ? G.hearts * 2 + (G.invuln > 0 && Math.floor(G.now * 12) % 2 === 0 ? 1 : 0) : -2
+  if (key === hpShown) return
+  hpShown = key
+  setVisible(hpBar, show)
+  const flash = key % 2 === 1
+  hpSegs.forEach((s, i) => applyMat(s, i < G.hearts ? (flash || G.hearts <= 2 ? HP_LOW : HP_ON) : HP_OFF))
+}
+
 function mokiPunch() {
   punchT = 1
   punchSide = 1 - punchSide
@@ -115,6 +145,7 @@ function mokiPunch() {
 
 function animateMoki(dt: number) {
   if (!mokiBody) return
+  updateHpBar()
   const p = Transform.get(engine.PlayerEntity).position
   let speed = 0
   if (lastPos && dt > 0) speed = Math.hypot(p.x - lastPos.x, p.z - lastPos.z) / dt
