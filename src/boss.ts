@@ -236,6 +236,10 @@ function buildRig(): Rig {
   if (model1) addChestFurnace(pivot)
   // the old placeholder heart sphere stays hidden on the model (it read as a ball of light)
   if (model1) setVisible(core, false)
+  if (model1) for (let i = 0; i < 2; i++) {
+    setVisible(plates[i], false)
+    setVisible(plateTrim[i], false)
+  }
   if (model2) setVisible(model2, false)
   if (model1) for (const e of visuals) setVisible(e, false)
   buildPresence(root)
@@ -1429,8 +1433,9 @@ export function resetBoss() {
   G.bossLabel = 'VORAX — THE WORLD DEVOURER'
   for (const p of R.bodyParts) applyMat(p, M.vBody)
   for (let i = 0; i < 2; i++) {
-    setVisible(R.plates[i], true)
-    setVisible(R.plateTrim[i], true)
+    // on the model the armour is part of his rock body: the placeholder panels stay hidden
+    setVisible(R.plates[i], !MODEL)
+    setVisible(R.plateTrim[i], !MODEL)
     applyMat(R.plates[i], MODEL ? PLATE_M : M.vArmour)
   }
   for (const c of R.cracks) {
