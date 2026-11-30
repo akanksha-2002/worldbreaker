@@ -304,8 +304,25 @@ def sfx():
         am = 1 + 0.5 * np.sin(2 * np.pi * 28 * t)
         y = (bp(src, 200, 900) * 1.2 + bp(src, 900, 2200) * 0.5) * am
         return soft_clip(y * env(n, 0.12, 0.3, 0.8, dur * 0.4), 2.5)
-    S['roar'] = roar(1.4, 85)
-    S['roar_big'] = reverb(mix(roar(2.6, 60), roar(2.6, 90) * 0.6, lp(noise(2.6), 200) * env(int(SR * 2.6), 0.3, 1, 0.6, 1) * 0.8), 0.2)
+    # A deep monster roar: a low throat (saw + sub-octave) through two moving vowel formants,
+    # a slow gravelly flutter, chest-rattling rumble underneath, high end rolled off (no buzz).
+    def beast(dur, base, seed=0):
+        rng = np.random.default_rng(seed)
+        n = int(SR * dur)
+        t = t_axis(dur)
+        contour = np.interp(t / dur, [0, 0.18, 0.55, 1], [0.8, 1.15, 1.0, 0.7])
+        f = base * contour * (1 + 0.04 * np.sin(2 * np.pi * 5.5 * t))
+        throat = osc(f, dur, 'saw') + osc(f * 0.5, dur, 'saw') * 0.8 + osc(f * 1.007, dur, 'saw') * 0.6
+        rasp = lp(rng.standard_normal(n), 1800) * 0.9
+        flutter = 0.65 + 0.35 * np.abs(np.sin(2 * np.pi * (9 + 3 * contour) * t))  # slow, growly — not a buzz
+        src = (throat + rasp) * flutter
+        f1 = bp(src, 180, 420) * 1.3  # 'aw' vowel moving towards 'oh'
+        f2 = bp(src, 520, 1100) * np.interp(t / dur, [0, 0.3, 1], [0.4, 0.8, 0.3])
+        rumble = lp(rng.standard_normal(n), 120) * 2.2 + osc(base * 0.5, dur) * 0.5
+        y = lp(f1 + f2, 2400) + rumble * 0.6
+        return soft_clip(y * env(n, 0.18, 0.4, 0.85, dur * 0.45), 2.0)
+    S['roar'] = reverb(beast(1.9, 55, 1), 0.35)
+    S['roar_big'] = reverb(mix(beast(3.0, 42, 2), beast(3.0, 63, 3) * 0.55, kick(1.2, 60, 25) * 0.8), 0.4)
     S['stomp'] = mix(kick(0.5, 80, 30) * 1.3, lp(noise(0.4), 400) * env(int(SR * 0.4), 0.001, 0.3) * 0.5)
     d = 1.8
     S['slam'] = reverb(mix(kick(1.0, 70, 22) * 1.6, lp(noise(d), 1200) * env(int(SR * d), 0.001, 1.2) * 0.9, timpani(45, 1.6) * 0.8), 0.2)
@@ -334,12 +351,31 @@ def sfx():
     S['pulse_charge'] = osc(sweep(60, 500, d), d, 'saw') * env(int(SR * d), 1.5, 1.0, 0.8, 0.5) * 0.5 + lp(noise(d), 400) * np.linspace(0, 1, int(SR * d)) * 0.5
     d = 2.5
     S['explosion'] = reverb(mix(kick(1.2, 60, 20) * 1.8, lp(noise(d), 3000) * env(int(SR * d), 0.001, 2.0) * 1.0, timpani(40, 2.0)), 0.3)
-    # victory sting
-    d = 3.0
-    sting = mix(at(brass(note(nn('C4')), 0.25), 0, int(SR * d)), at(brass(note(nn('E4')), 0.25), 0.22, int(SR * d)),
+    # ---- Moki: a small stone hero. Thuddy footsteps, effort grunts, a cheer.
+    def voice(dur, f0, f1, formants, breath=0.25, seed=0):
+        rng = np.random.default_rng(seed)
+        n = int(SR * dur)
+        f = np.geomspace(f0, f1, n)
+        src = osc(f, dur, 'saw') * 0.8 + rng.standard_normal(n) * breath
+        y = sum(bp(src, lo, hi) * g for lo, hi, g in formants)
+        return lp(y, 3500) * env(n, 0.01, dur * 0.6, 0.0, dur * 0.3)
+    d = 0.22
+    S['moki_step'] = mix(kick(d, 130, 55) * 0.9, lp(noise(d), 700) * env(int(SR * d), 0.001, 0.12) * 0.5, bp(noise(d), 1500, 4000) * env(int(SR * d), 0.001, 0.05) * 0.12)
+    S['moki_hup'] = mix(voice(0.2, 210, 160, [(450, 900, 1.0), (1000, 1800, 0.5)], 0.3, 4), bp(noise(0.15), 300, 1500) * env(int(SR * 0.15), 0.001, 0.1) * 0.3)
+    S['moki_jump'] = mix(voice(0.16, 230, 290, [(500, 1000, 1.0), (1200, 2200, 0.4)], 0.25, 5) * 0.8, bp(noise(0.3), 300, 1800) * np.sin(np.linspace(0, np.pi, int(SR * 0.3))) * 0.4)
+    S['moki_hurt'] = mix(voice(0.32, 240, 130, [(400, 800, 1.0), (900, 1600, 0.6)], 0.4, 6), hp(noise(0.12), 1800) * env(int(SR * 0.12), 0.001, 0.08) * 0.5, kick(0.25, 110, 50) * 0.5)
+    d = 1.6
+    cheer = mix(voice(0.75, 200, 330, [(600, 1100, 1.0), (1300, 2400, 0.6)], 0.2, 7) * 1.2,
+                *(at(bell(f, 1.0) * 0.35, 0.35 + i * 0.09, int(SR * d)) for i, f in enumerate([1047, 1319, 1568, 2093])))
+    S['moki_cheer'] = reverb(cheer, 0.25)
+    # victory sting: brass fanfare + choir + bells + timpani
+    d = 3.6
+    sting = mix(at(choir([note(nn('C4')), note(nn('E4')), note(nn('G4')), note(nn('C5'))], 2.6) * 0.6, 0.66, int(SR * d)),
+                *(at(bell(note(nn(x)), 1.4) * 0.25, 0.7 + i * 0.1, int(SR * d)) for i, x in enumerate(['C6', 'E6', 'G6', 'C7'])),
+                at(brass(note(nn('C4')), 0.25), 0, int(SR * d)), at(brass(note(nn('E4')), 0.25), 0.22, int(SR * d)),
                 at(brass(note(nn('G4')), 0.25), 0.44, int(SR * d)), at(pad([note(nn('C4')), note(nn('E4')), note(nn('G4')), note(nn('C5'))], 2.2, 'saw', 2500, 0.02), 0.66, int(SR * d)),
                 at(timpani(65, 2), 0.66, int(SR * d)), at(crash(2.2), 0.66, int(SR * d)))
-    S['victory'] = reverb(sting, 0.3)
+    S['victory'] = reverb(sting, 0.35)
     d = 2.2
     S['defeat'] = reverb(mix(at(brass(note(nn('G3')), 0.5), 0, int(SR * d)), at(brass(note(nn('Eb3')), 0.5), 0.45, int(SR * d)),
                              at(brass(note(nn('C3')), 1.2), 0.9, int(SR * d)), at(timpani(50, 1.3), 0.9, int(SR * d))), 0.3)
@@ -552,7 +588,17 @@ def music_victory():
     place(out, crash(3), 12 * beat, 0.6)
     for i, n in enumerate(['C6', 'E6', 'G6', 'C7', 'G6', 'E6', 'C6', 'G5']):
         place(out, bell(note(nn(n)), 1.5), 12 * beat + i * beat * 0.25, 0.12)
-    return reverb(out, 0.3)
+    # a heroic choir under the whole fanfare, and rippling harp arpeggios
+    for c, s in chords:
+        place(out, choir([note(nn(x)) + 0 for x in c], beat * (4.2 if s < 12 else 7)), s * beat, 0.3)
+    arps = [['C4', 'E4', 'G4', 'C5'], ['F4', 'A4', 'C5', 'F5'], ['G4', 'B4', 'D5', 'G5'], ['C5', 'E5', 'G5', 'C6']]
+    for bar, a in enumerate(arps):
+        for i in range(16 if bar < 3 else 8):
+            place(out, pluck(note(nn(a[i % 4])), 0.6), (bar * 4 + i * 0.25) * beat, 0.13)
+    # timpani roll into the final chord
+    for i in range(8):
+        place(out, timpani(65, 0.5), (11 + i * 0.125) * beat, 0.12 + i * 0.03)
+    return reverb(out, 0.35)
 
 
 def wrap_loop(x, seconds):

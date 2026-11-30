@@ -1,7 +1,7 @@
 // Breakable environment (rocks, crystals, pillars, shortcut walls, energy containers) and pickups.
-import { engine, Entity, Transform, MeshCollider, MeshRenderer } from '@dcl/sdk/ecs'
-import { Vector3 } from '@dcl/sdk/math'
-import { M, MatDef, spawn, setVisible, v, rand, hdist, groundHeight, ARENA, ARENA_CENTER, stoneChunk } from './util'
+import { engine, Entity, Transform, MeshCollider, MeshRenderer, ParticleSystem, PBParticleSystem_BlendMode, PBParticleSystem_SimulationSpace } from '@dcl/sdk/ecs'
+import { Quaternion, Vector3 } from '@dcl/sdk/math'
+import { M, MatDef, mat, SPARK_TEX, spawn, setVisible, v, rand, hdist, groundHeight, ARENA, ARENA_CENTER, stoneChunk } from './util'
 import { G, addEnergy, CFG, pip, SPAWN } from './state'
 import { burst, flash, popup } from './effects'
 import { sfx } from './audio'
@@ -29,6 +29,41 @@ type Destructible = {
 }
 
 const items: Destructible[] = []
+const scree: Entity[] = []
+const screeY = new Map<Entity, number>()
+
+// ---------------------------------------------------------------- victory clean-up
+// After Vorax falls, every outcrop and loose stone sinks into the ground in a puff of dust,
+// leaving the jade battlefield clean. resetDestructibles() brings them back for a retry.
+let sinkT = -1
+const SINK = 1.8
+export function clearArena() {
+  if (sinkT >= 0) return
+  sinkT = 0
+  for (const d of items) {
+    if (!d.broken) burst(v(d.pos.x, 0.6, d.pos.z), 4, M.dust, 2.5, 0.6, 2, 1)
+  }
+  for (const pk of pickups) engine.removeEntityWithChildren(pk.e)
+  pickups.length = 0
+}
+function updateSink(dt: number) {
+  if (sinkT < 0 || sinkT > SINK) return
+  sinkT += dt
+  const k = Math.min(1, sinkT / SINK)
+  const e = k * k
+  for (const d of items) {
+    const t = Transform.getMutable(d.root)
+    t.position = v(d.pos.x, d.pos.y - e * 3.5, d.pos.z)
+  }
+  for (const s of scree) {
+    const t = Transform.getMutable(s)
+    t.position = v(t.position.x, t.position.y - dt * 2, t.position.z)
+  }
+  if (k >= 1) {
+    for (const d of items) setVisible(d.root, false)
+    for (const s of scree) setVisible(s, false)
+  }
+}
 
 function make(kind: DKind, x: number, z: number, opts: { yaw?: number; reward?: 'energy' | 'heart'; y?: number; size?: number } = {}) {
   const y = opts.y ?? groundHeight(x, z)
@@ -166,6 +201,8 @@ export function buildDestructibles() {
       if (hasModel('stoneBlock')) {
         const h = spawn({ pos: v(x, k * 0.2, z), euler: [rnd() * 30 - 15, rnd() * 360, rnd() * 30 - 15], scale: v(k * 1.4, k * 1.4, k * 1.4) })
         model('stoneBlock', h)
+        scree.push(h)
+        screeY.set(h, k * 0.2)
       } else stoneChunk({ pos: v(x, k * 0.3, z), scale: v(k * 1.3, k * 0.8, k), vein: false })
     }
   }
@@ -248,14 +285,63 @@ export function crushAround(p: Vector3, r: number) {
 }
 
 export function resetDestructibles() {
-  for (const d of items) if (d.broken || d.hp !== d.maxHp) restore(d)
-  for (const pk of pickups) engine.removeEntity(pk.e)
+  const wasCleared = sinkT >= 0
+  sinkT = -1
+  for (const d of items) {
+    if (d.broken || d.hp !== d.maxHp) restore(d)
+    if (wasCleared) {
+      setVisible(d.root, true)
+      setVisible(d.rubble, false)
+      Transform.getMutable(d.root).position = v(d.pos.x, d.pos.y, d.pos.z)
+    }
+  }
+  if (wasCleared)
+    for (const s of scree) {
+      const t = Transform.getMutable(s)
+      t.position = v(t.position.x, screeY.get(s) ?? 0, t.position.z)
+      setVisible(s, true)
+    }
+  for (const pk of pickups) engine.removeEntityWithChildren(pk.e)
   pickups.length = 0
 }
 
 // ---------------------------------------------------------------- pickups (Genesis Shards & Heartfruit)
 
-type Pickup = { e: Entity; kind: 'shard' | 'heart'; pos: Vector3; t: number; life: number }
+type Pickup = { e: Entity; kind: 'shard' | 'heart'; pos: Vector3; t: number; life: number; rings?: Entity[]; core?: Entity }
+
+const ORB_CORE = mat('#FFF2B0', { glow: '#FFD84A', ei: 4 })
+const ORB_HALO = mat('#FFC43A', { glow: '#FFB020', ei: 2.5, a: 0.28 })
+const ORB_RING = mat('#FFE07A', { glow: '#FFC83A', ei: 3 })
+const orbParts = new Map<Entity, { core: Entity; rings: Entity[] }>()
+/** A living energy orb: bright core in a soft halo, two spinning rings, rising sparks. */
+function energyOrb(p: Vector3): Entity {
+  const e = spawn({ pos: p })
+  const core = spawn({ shape: 'sphere', parent: e, scale: 0.3, m: ORB_CORE })
+  spawn({ shape: 'sphere', parent: core, scale: 1.9, m: ORB_HALO })
+  const rings = [0, 1].map((i) => {
+    const r = spawn({ parent: e })
+    spawn({ shape: 'cyl', parent: r, scale: v(0.75, 0.02, 0.75), rTop: 0.5, rBot: 0.5, m: ORB_RING, euler: [i ? 70 : 20, 0, 0] })
+    return r
+  })
+  const sparks = spawn({ parent: e })
+  ParticleSystem.create(sparks, {
+    texture: SPARK_TEX,
+    blendMode: PBParticleSystem_BlendMode.PSB_ADD,
+    simulationSpace: PBParticleSystem_SimulationSpace.PSS_WORLD,
+    rate: 14,
+    lifetime: 0.9,
+    maxParticles: 16,
+    initialSize: { start: 0.08, end: 0.14 },
+    sizeOverTime: { start: 1, end: 0 },
+    initialVelocitySpeed: { start: 0.2, end: 0.6 },
+    gravity: -1.5,
+    initialColor: { start: Color4.create(1, 0.95, 0.6, 1), end: Color4.create(1, 0.75, 0.25, 1) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(1, 1, 1, 0) },
+    shape: ParticleSystem.Shape.Sphere({ radius: 0.3 })
+  })
+  orbParts.set(e, { core, rings })
+  return e
+}
 const pickups: Pickup[] = []
 
 export function spawnPickup(kind: 'shard' | 'heart', at: Vector3, count = 1) {
@@ -265,13 +351,14 @@ export function spawnPickup(kind: 'shard' | 'heart', at: Vector3, count = 1) {
     const y = groundHeight(x, z) + 0.8
     const e =
       kind === 'shard'
-        ? spawn({ shape: 'sphere', pos: v(x, y, z), scale: 0.42, m: M.crystalGold })
+        ? energyOrb(v(x, y, z))
         : spawn({ shape: 'sphere', pos: v(x, y, z), scale: 0.6, m: M.heartfruit })
     pickups.push({ e, kind, pos: v(x, y, z), t: rand(0, 6), life: 30 })
   }
 }
 
 export function destructiblesSystem(dt: number) {
+  updateSink(dt)
   const pt = Transform.getOrNull(engine.PlayerEntity)
   for (const d of items) {
     if (d.shake > 0) {
@@ -280,7 +367,7 @@ export function destructiblesSystem(dt: number) {
       const k = Math.max(0, d.shake)
       t.position = v(d.pos.x + Math.sin(G.now * 80) * 0.12 * k * 3, d.pos.y, d.pos.z)
     }
-    if (d.broken && d.regrowAt > 0 && G.now > d.regrowAt) {
+    if (d.broken && d.regrowAt > 0 && G.now > d.regrowAt && sinkT < 0) {
       // don't regrow on top of the player
       if (!pt || hdist(pt.position, d.pos) > d.radius + 1.5) {
         restore(d)
@@ -293,8 +380,20 @@ export function destructiblesSystem(dt: number) {
     p.t += dt
     p.life -= dt
     const tr = Transform.getMutable(p.e)
-    tr.position = v(p.pos.x, p.pos.y + Math.sin(p.t * 3) * 0.15, p.pos.z)
+    const orb = orbParts.get(p.e)
+    if (orb && pt && G.mode === 'fight') {
+      // energy is drawn to Moki once he's close: it accelerates into him
+      const d = Vector3.subtract(v(pt.position.x, pt.position.y + 1, pt.position.z), p.pos)
+      const dist = Vector3.length(d)
+      if (dist < 5) p.pos = Vector3.add(p.pos, Vector3.scale(Vector3.normalize(d), Math.min(dist, dt * (4 + (5 - dist) * 4))))
+    }
+    tr.position = v(p.pos.x, p.pos.y + (orb ? Math.sin(p.t * 4) * 0.1 : Math.sin(p.t * 3) * 0.15), p.pos.z)
     tr.rotation = { x: 0, y: Math.sin(p.t), z: 0, w: Math.cos(p.t) }
+    if (orb) {
+      const pulse = 0.3 * (1 + Math.sin(p.t * 7) * 0.18)
+      Transform.getMutable(orb.core).scale = v(pulse, pulse, pulse)
+      orb.rings.forEach((r, i) => (Transform.getMutable(r).rotation = Quaternion.fromEulerDegrees(p.t * (i ? 160 : -220), p.t * (i ? 90 : 130), 0)))
+    }
     let taken = false
     if (pt && G.mode === 'fight') {
       const dx = pt.position.x - p.pos.x
@@ -305,6 +404,8 @@ export function destructiblesSystem(dt: number) {
         if (p.kind === 'shard') {
           addEnergy(10)
           sfx('shard')
+          burst(v(p.pos.x, p.pos.y, p.pos.z), 10, ORB_CORE, 4, 0.18, 3, 0.5)
+          flash(v(p.pos.x, p.pos.y, p.pos.z), 1.4, ORB_HALO, 0.25)
           popup(v(p.pos.x, p.pos.y + 1, p.pos.z), '+10 ENERGY', Color4.fromHexString('#FFE066'), 2.5)
         } else {
           if (G.hearts < CFG.maxHearts) {
@@ -317,7 +418,8 @@ export function destructiblesSystem(dt: number) {
       }
     }
     if (taken || p.life <= 0) {
-      engine.removeEntity(p.e)
+      orbParts.delete(p.e)
+      engine.removeEntityWithChildren(p.e)
       pickups.splice(i, 1)
     }
   }

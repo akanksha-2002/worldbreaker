@@ -13,6 +13,7 @@ import { corruptArea, corruptCone, absorbAll, setCorruptionRate } from './corrup
 import { flareCrystals } from './world'
 import { model, playClip, hasModel, VORAX_MODEL_SCALE } from './assets'
 import { setCoreLight, lightFlash, setMood } from './atmosphere'
+import { finaleSideShot, finaleAerial } from './finale'
 import { MeshRenderer } from '@dcl/sdk/ecs'
 import { mat } from './util'
 const CORE_GOLD = mat('#4A0804', { glow: '#FF2A08', ei: 3 }) // the heart: deep red, not a bulb
@@ -295,7 +296,7 @@ function buildPresence(root: Entity) {
 // ---------------------------------------------------------------- jointed model
 // Vorax's model is cut into body + head + four lower legs + tail, each with its origin at its
 // joint (glTF coords below; the loader mirrors X, so joints sit at -x in Decentraland).
-type Joints = { head: Entity; legs: Entity[]; tail: Entity }
+type Joints = { head: Entity; legs: Entity[]; tail: Entity; all: Entity[]; home: Vector3[] }
 const JOINTS: Record<'head' | 'legFL' | 'legFR' | 'legBL' | 'legBR' | 'tail', [number, number, number]> = {
   head: [-0.45, 0.3, 1.05], // head, horns and the front of the shoulders
   legFL: [-1.6, 0.0, 1.6], // whole arms from the shoulder
@@ -313,16 +314,95 @@ function gltfPart(parent: Entity, src: string, pos: Vector3): Entity {
 function buildJointed(prefix: 'vorax' | 'vorax2', pivot: Entity): Entity {
   // same placement as the single model had: re-centred on the face, x1.37
   const holder = spawn({ parent: pivot, pos: v(-0.58, 0.27, 0.82), scale: VORAX_MODEL_SCALE })
-  gltfPart(holder, `assets/models/${prefix}_body.glb`, v(0, 0, 0))
+  const body = gltfPart(holder, `assets/models/${prefix}_body.glb`, v(0, 0, 0))
   const at = (k: keyof typeof JOINTS) => v(-JOINTS[k][0], JOINTS[k][1], JOINTS[k][2])
   const j = (k: keyof typeof JOINTS) => gltfPart(holder, `assets/models/${prefix}_${k}.glb`, at(k))
   const head = j('head')
   const legs = [j('legFL'), j('legFR'), j('legBL'), j('legBR')]
   const tail = j('tail')
-  jointSets.push({ head, legs, tail })
+  const all = [body, head, ...legs, tail]
+  jointSets.push({ head, legs, tail, all, home: all.map((e) => Vector3.clone(Transform.get(e).position)) })
   // eyes ride on the head
   for (const p of EYE_SPOTS) addEye(head, Vector3.subtract(p, at('head')))
   return holder
+}
+
+// ---------------------------------------------------------------- death: shatter into pieces, then dust
+type Shard = { e: Entity; vel: Vector3; spin: Vector3; rot: Vector3 }
+let shards: Shard[] = []
+let dust: Entity | null = null
+let shatterT = -1
+
+function activeSet(): Joints | null {
+  return jointSets[G.phase === 2 && jointSets.length > 1 ? 1 : 0] ?? null
+}
+
+function startShatter() {
+  const js = activeSet()
+  if (!js) return
+  shatterT = 0
+  shards = js.all.map((e, i) => {
+    const p = Transform.get(e).position
+    const out = i === 0 ? v(0, 0, 0) : Vector3.normalize(v(p.x || rand(-1, 1), 0.2, p.z || rand(-1, 1)))
+    return {
+      e,
+      vel: v(out.x * rand(1.2, 2) + rand(-0.3, 0.3), i === 0 ? 0.6 : rand(1.4, 2.4), out.z * rand(1.2, 2) + rand(-0.3, 0.3)),
+      spin: v(rand(-140, 140), rand(-160, 160), rand(-140, 140)),
+      rot: v(0, 0, 0)
+    }
+  })
+  // a towering cloud of dust and embers where he stood
+  dust = engine.addEntity()
+  Transform.create(dust, { position: v(B.pos.x, 3, B.pos.z) })
+  ParticleSystem.create(dust, {
+    texture: SPARK_TEX,
+    rate: 160,
+    lifetime: 3.2,
+    maxParticles: 420,
+    initialSize: { start: 1.4, end: 2.8 },
+    sizeOverTime: { start: 0.6, end: 2.4 },
+    initialVelocitySpeed: { start: 0.6, end: 2.2 },
+    gravity: -0.9,
+    initialColor: { start: Color4.create(0.55, 0.45, 0.36, 0.75), end: Color4.create(0.4, 0.3, 0.24, 0.7) },
+    colorOverTime: { start: Color4.create(1, 1, 1, 0.8), end: Color4.create(1, 1, 1, 0) },
+    shape: ParticleSystem.Shape.Box({ size: v(10, 6, 10) })
+  })
+}
+
+function updateShatter(dt: number) {
+  if (shatterT < 0) return
+  shatterT += dt
+  const fade = Math.max(0, 1 - Math.max(0, shatterT - 1.1) / 1.3) // dissolve after ~1 s of flight
+  for (const s of shards) {
+    s.vel = v(s.vel.x, s.vel.y - 3.2 * dt, s.vel.z)
+    const t = Transform.getMutable(s.e)
+    t.position = v(t.position.x + s.vel.x * dt, Math.max(-1.6, t.position.y + s.vel.y * dt), t.position.z + s.vel.z * dt)
+    if (t.position.y <= -1.6) {
+      s.vel = v(s.vel.x * 0.6, Math.abs(s.vel.y) * 0.3, s.vel.z * 0.6)
+      s.spin = Vector3.scale(s.spin, 0.6)
+    }
+    s.rot = Vector3.add(s.rot, Vector3.scale(s.spin, dt))
+    t.rotation = Quaternion.fromEulerDegrees(s.rot.x, s.rot.y, s.rot.z)
+    t.scale = v(fade, fade, fade)
+  }
+  if (dust && shatterT > 2.2) {
+    const ps = ParticleSystem.getMutable(dust)
+    ps.rate = 0
+  }
+}
+
+function resetShatter() {
+  shatterT = -1
+  shards = []
+  if (dust) engine.removeEntity(dust)
+  dust = null
+  for (const js of jointSets)
+    js.all.forEach((e, i) => {
+      const t = Transform.getMutable(e)
+      t.position = Vector3.clone(js.home[i])
+      t.rotation = Quaternion.Identity()
+      t.scale = v(1, 1, 1)
+    })
 }
 
 let limbT = 0
@@ -407,7 +487,7 @@ function buildMouthFx() {
 }
 let nextGrowl = 0
 function growl() {
-  sfx('roar', 0.75, 0.8 + Math.random() * 0.2)
+  sfx('roar', 0.6, 0.9 + Math.random() * 0.15)
   B.shake = Math.max(B.shake, 0.7)
   lightFlash(mouthPos(), Color3.create(1, 0.3, 0.05), 45000, 0.6)
 }
@@ -426,7 +506,7 @@ function updatePresence() {
   for (const e of eyeEnts) Transform.getMutable(e).scale = v(0.12 * k, 0.08 * k, 0.06 * k)
   if ((B.state === 'idle' || B.state === 'move') && B.downUntil === 0 && G.now > nextGrowl) {
     if (nextGrowl > 0) growl()
-    nextGrowl = G.now + 7 + Math.random() * 5
+    nextGrowl = G.now + 14 + Math.random() * 8
   }
   const cp = bossCorePos()
   const fw = forwardFromYaw(B.yaw)
@@ -1344,6 +1424,8 @@ function updateDying(dt: number) {
     B.jawTarget = 0
     applyMat(R.core, MODEL ? CORE_HOT : M.vCoreHot)
     for (const e of R.eyes) applyMat(e, M.white)
+    finaleSideShot(B.pos, B.yaw, 4 * B.scale)
+    sfx('roar', 1, 0.6) // a last, dying roar
   }
   if (B.stage === 1 && B.t > 1.2) {
     B.stage = 2
@@ -1358,6 +1440,8 @@ function updateDying(dt: number) {
   if (B.stage === 2 && B.t > 2.6) {
     B.stage = 3
     sfx('armour_break', 1, 0.7)
+    sfx('explosion', 0.8, 0.6)
+    if (MODEL) startShatter()
     for (const o of R.orbit) setVisible(o, false)
     for (let i = 0; i < 8; i++) burst(pivotToWorld(v(rand(-2, 2), rand(0, 3), rand(0, 6))), 2, M.vArmour, 2, 0.6, 3, 2.5)
   }
@@ -1372,13 +1456,14 @@ function updateDying(dt: number) {
     B.stage = 5
     const c = bossCorePos()
     sfx('explosion', 1, 0.8)
-    G.flashWhite = 0.9
+    G.flashWhite = 0.45
     flash(c, 22, M.white, 1.1)
     for (const m of [M.crystalCyan, M.crystalPink, M.crystalGold, M.petalPink, M.bloom, M.vHorn]) burst(c, 8, m, 13, 0.5, 12, 2.2)
     shockRing(v(B.pos.x, 0.1, B.pos.z), 2, 70, 2.6, M.bloomRing, 0.8, 1.2)
     B.y = -40
     Transform.getMutable(R.root).position = v(B.pos.x, -40, B.pos.z)
     B.state = 'gone'
+    finaleAerial()
     if (onRestore) onRestore()
   }
 }
@@ -1453,6 +1538,7 @@ export function resetBoss() {
     setVisible(h, showPrims)
     applyMat(h, M.vHorn)
   }
+  resetShatter()
   if (R.model1) setVisible(R.model1, true)
   if (R.model2) setVisible(R.model2, false)
   for (const o of R.orbit) setVisible(o, !MODEL)
@@ -1599,7 +1685,8 @@ function animate(dt: number) {
   root.rotation = yawQ()
   root.scale = v(B.scale, B.scale, B.scale)
   updatePresence()
-  if (MODEL) animateLimbs(dt)
+  if (MODEL && shatterT < 0) animateLimbs(dt)
+  updateShatter(dt)
   const sway = B.walking ? Math.sin(B.legPhase) * 2.2 : 0
   Transform.getMutable(R.pivot).rotation = Quaternion.fromEulerDegrees(B.pitch + B.recoil * -8 + B.stagger * 12 + breathe * 0.4, 0, Math.sin(G.now * 30) * B.stagger * 3 + sway)
   Transform.getMutable(R.head).rotation = Quaternion.fromEulerDegrees(B.headPitch + breathe - B.stagger * 15, Math.sin(G.now * 0.7) * 6, 0)

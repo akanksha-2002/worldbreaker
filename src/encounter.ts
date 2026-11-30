@@ -1,3 +1,6 @@
+import { finaleRelease, finaleSystem } from './finale'
+import { clearArena } from './destructibles'
+import { mokiVictory } from './player'
 // Encounter flow: title → fight → victory / defeat → instant retry, plus scoring and sky.
 import { setMood } from './atmosphere'
 import { movePlayerTo } from '~system/RestrictedActions'
@@ -38,7 +41,11 @@ function onPhase(p: number) {
   }
 }
 
+let victoryEmoted = false
+
 export function startFight(isRetry: boolean) {
+  finaleRelease()
+  victoryEmoted = false
   resetGuide()
   guide('start', 'TITAN · BREAK HIS ARMOUR', [['LMB', 'Smash the floor to tear out a stone'], ['E', 'Grab it, then tap E to throw at his chest'], ['Hold E', 'Charged throw: breaks 2 armour layers']])
   clearCombat()
@@ -84,6 +91,7 @@ function onRestore() {
   restoredAt = G.now
   clearCombat()
   clearCorruption(true)
+  clearArena()
   setWorldMood(2)
   setMood('victory')
   sfx('victory')
@@ -147,6 +155,7 @@ function computeResult() {
 }
 
 export function encounterSystem(dt: number, pressedE: boolean) {
+  finaleSystem()
   guideSystem(dt)
   if (G.mode === 'fight') {
     if (G.time > 16) guide('pound', 'GROUND POUND', [['Space, then LMB', 'Jump and slam: rips up stones all around'], ['Near Vorax', 'The shockwave staggers him']])
@@ -178,7 +187,13 @@ export function encounterSystem(dt: number, pressedE: boolean) {
       victoryMusicPlayed = true
       music('victory')
     }
-    if (restoredAt > 0 && !G.result && G.now - restoredAt > 5) computeResult()
+    // hand the camera back after the aerial sweep, then Moki celebrates
+    if (restoredAt > 0 && !victoryEmoted && G.now - restoredAt > 5.5) {
+      victoryEmoted = true
+      finaleRelease()
+      mokiVictory()
+    }
+    if (restoredAt > 0 && !G.result && G.now - restoredAt > 7) computeResult()
     if (G.result && pressedE && G.now > G.retryReadyAt) startFight(true)
     return
   }

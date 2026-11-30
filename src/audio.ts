@@ -35,7 +35,12 @@ export const SFX = [
   'clank',
   'wall_rise',
   'roll',
-  'extract'
+  'extract',
+  'moki_step',
+  'moki_hup',
+  'moki_jump',
+  'moki_hurt',
+  'moki_cheer'
 ] as const
 export type SfxName = (typeof SFX)[number]
 

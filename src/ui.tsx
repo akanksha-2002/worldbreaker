@@ -142,30 +142,27 @@ function GuideCard() {
 // ---------------------------------------------------------------- Moki's life bar (above the forms)
 
 function MokiBar() {
-  const segs = []
   const hit = G.invuln > 0 && Math.floor(G.now * 12) % 2 === 0
-  const low = G.hearts <= 2
+  const pct = Math.round((100 * G.hearts) / CFG.maxHearts)
+  const low = pct <= 34
   const pulse = low ? 0.65 + 0.35 * Math.abs(Math.sin(G.now * 5)) : 1
-  for (let i = 0; i < CFG.maxHearts; i++) {
-    const full = i < G.hearts
-    segs.push(
-      <UiEntity
-        key={`m${i}`}
-        uiTransform={{ width: 62, height: 18, margin: { right: 4 }, borderRadius: 3, borderWidth: 1, borderColor: hit ? IVORY : BRONZE }}
-        uiBackground={{ color: full ? C(low ? '#FF3A20' : '#D9543A', pulse) : C('#2A221A') }}
-      />
-    )
-  }
+  // the fill eases towards the real value so hits and heals read as movement
+  shownPct += (pct - shownPct) * 0.18
+  if (Math.abs(pct - shownPct) < 0.3) shownPct = pct
+  const W = 396
   return (
     <UiEntity uiTransform={panel({ positionType: 'absolute', position: { bottom: 134, left: 560 }, width: 416, height: 58, flexDirection: 'column', padding: { left: 10, right: 10, top: 4, bottom: 6 } })} uiBackground={{ color: CHARCOAL }}>
-      <UiEntity uiTransform={{ flexDirection: 'row', width: 396, height: 22, alignItems: 'center', justifyContent: 'space-between' }}>
+      <UiEntity uiTransform={{ flexDirection: 'row', width: W, height: 22, alignItems: 'center', justifyContent: 'space-between' }}>
         <Label value="MOKI" fontSize={16} font="serif" color={GOLD} uiTransform={{ height: 20 }} textAlign="middle-left" />
-        <Label value={`${G.hearts} / ${CFG.maxHearts}`} fontSize={14} color={low ? EMBER : IVORY} uiTransform={{ height: 20 }} textAlign="middle-right" />
+        <Label value={`${pct}%`} fontSize={16} color={low ? EMBER : IVORY} uiTransform={{ height: 20 }} textAlign="middle-right" />
       </UiEntity>
-      <UiEntity uiTransform={{ flexDirection: 'row', width: 396, height: 22, alignItems: 'center' }}>{segs}</UiEntity>
+      <UiEntity uiTransform={{ width: W, height: 16, borderRadius: 4, borderWidth: 1, borderColor: hit ? IVORY : BRONZE }} uiBackground={{ color: C('#2A221A') }}>
+        <UiEntity uiTransform={{ width: Math.max(0, (W - 2) * (shownPct / 100)), height: 14, borderRadius: 3 }} uiBackground={{ color: C(low ? '#FF3A20' : '#D9543A', pulse) }} />
+      </UiEntity>
     </UiEntity>
   )
 }
+let shownPct = 100
 
 // ---------------------------------------------------------------- bottom left: forms
 

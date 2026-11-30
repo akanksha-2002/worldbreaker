@@ -385,6 +385,8 @@ type BProj = {
   pos: Vector3
   vel: Vector3
   speed: number
+  cur: number // current rolling speed (ramps up to speed)
+  bounced: boolean
   homingDist: number
   turn: number
   life: number
@@ -437,7 +439,10 @@ export function fireBossProjectile(kind: BKind, from: Vector3) {
     shards,
     kind,
     pos: v(from.x, from.y, from.z),
-    vel: Vector3.scale(dir, speed),
+    // the magma ball is spat down in front of him, bounces once, then rolls and picks up speed
+    vel: kind === 'big' ? v(dir.x * 3, 2, dir.z * 3) : Vector3.scale(dir, speed),
+    cur: kind === 'big' ? 3 : speed,
+    bounced: false,
     speed,
     homingDist: kind === 'big' ? 6 : 9,
     turn: kind === 'big' ? 1.7 : 1.8,
@@ -463,13 +468,13 @@ function ballFire(root: Entity, r: number, big: boolean) {
     rate: 110,
     lifetime: 0.55,
     maxParticles: 80,
-    initialSize: { start: r * 1.1, end: r * 1.7 },
-    sizeOverTime: { start: 1, end: 0.35 },
+    initialSize: { start: r * 0.7, end: r * 1.1 },
+    sizeOverTime: { start: 1, end: 0.3 },
     initialVelocitySpeed: { start: 1.5, end: 3.5 },
     gravity: -5,
     initialColor: big ? { start: Color4.create(1, 0.9, 0.75, 1), end: Color4.create(1, 0.6, 0.45, 1) } : { start: Color4.create(0.9, 0.5, 1, 1), end: Color4.create(0.6, 0.3, 1, 1) },
     colorOverTime: { start: Color4.create(1, 1, 1, 1), end: Color4.create(0.8, 0.25, 0.1, 0) },
-    shape: ParticleSystem.Shape.Sphere({ radius: r * 0.75 })
+    shape: ParticleSystem.Shape.Sphere({ radius: r * 0.95 })
   })
   // a hot inner blaze
   const blaze = spawn({ parent: root })
@@ -568,9 +573,11 @@ function updateBossProjectiles(dt: number) {
         hx += ((toP.x / dist) * b.speed - hx) * Math.min(1, dt * b.turn)
         hz += ((toP.z / dist) * b.speed - hz) * Math.min(1, dt * b.turn)
       }
+      const grounded = b.pos.y <= g + 0.05
+      if (grounded) b.cur = Math.min(b.speed, b.cur + 7 * dt)
       const hl = Math.hypot(hx, hz) || 1
-      hx = (hx / hl) * b.speed
-      hz = (hz / hl) * b.speed
+      hx = (hx / hl) * b.cur
+      hz = (hz / hl) * b.cur
       let vy = b.vel.y
       let y = b.pos.y
       if (y > g + 0.05) {
@@ -578,7 +585,9 @@ function updateBossProjectiles(dt: number) {
         y += vy * dt
         if (y <= g) {
           y = g
-          vy = 0
+          vy = b.bounced ? 0 : 6
+          b.bounced = true
+          if (vy > 0) y = g + 0.06
           sfx('stomp', 0.8, 0.8)
           shockRing(v(b.pos.x, g - b.radius, b.pos.z), 0.5, 3.5, 0.35, M.trailOrange, 0.3, 0.5)
           burst(v(b.pos.x, g - b.radius + 0.2, b.pos.z), 6, M.projBig, 4, 0.25, 4, 0.7)
@@ -589,7 +598,7 @@ function updateBossProjectiles(dt: number) {
       }
       b.vel = v(hx, vy, hz)
       b.pos = v(b.pos.x + hx * dt, y, b.pos.z + hz * dt)
-      b.roll += ((b.speed * dt) / b.radius) * (180 / Math.PI)
+      b.roll += ((b.cur * dt) / b.radius) * (180 / Math.PI)
       const tr = Transform.getMutable(b.root)
       tr.position = v(b.pos.x, b.pos.y, b.pos.z)
       tr.rotation = Quaternion.fromEulerDegrees(b.roll, (Math.atan2(hx, hz) * 180) / Math.PI, 0)

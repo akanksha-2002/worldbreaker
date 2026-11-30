@@ -84,6 +84,25 @@ let punchT = 0
 let punchSide = 1
 let landT = 0
 let wasAir = false
+let wasAirSnd = false
+let lastStepSign = 0
+
+function animateVictory(t: number) {
+  if (!mokiBody) return
+  // 0-1.1 s leap and spin, then bouncing fist pumps
+  const leap = t < 1.1 ? Math.sin((t / 1.1) * Math.PI) * 0.9 : Math.abs(Math.sin((t - 1.1) * 6)) * 0.18
+  const spin = t < 1.1 ? (t / 1.1) * 360 : 0
+  const tb = Transform.getMutable(mokiBody)
+  tb.position = v(0, leap, 0)
+  tb.rotation = Quaternion.fromEulerDegrees(-6, spin, 0)
+  tb.scale = v(1, 1, 1)
+  const pump = t < 1.1 ? 0 : Math.sin((t - 1.1) * 12)
+  for (let i = 0; i < arms.length; i++) {
+    const up = t < 1.1 ? -165 : i === (Math.floor((t - 1.1) * 1.9) % 2) ? -150 - pump * 25 : -40
+    Transform.getMutable(arms[i]).rotation = Quaternion.fromEulerDegrees(up, 0, (i ? 1 : -1) * 18)
+  }
+  for (let i = 0; i < legs.length; i++) Transform.getMutable(legs[i]).rotation = Quaternion.fromEulerDegrees(t < 1.1 ? (i ? -25 : 15) : Math.sin((t - 1.1) * 12 + i * Math.PI) * 10, 0, 0)
+}
 
 function joint(parent: Entity, gx: number, gy: number, key: 'mokiArmL' | 'mokiArmR' | 'mokiLegL' | 'mokiLegR'): Entity {
   const j = spawn({ parent, pos: v(-gx * MS, HIP_Y + gy * MS, 0) })
@@ -101,15 +120,6 @@ function buildMoki(): boolean {
   mokiBody = spawn({ parent: mokiRig })
   const torso = spawn({ parent: mokiBody, pos: v(0, HIP_Y, 0) })
   model('mokiBody', torso)
-  // a small life bar floating over his head (always faces the camera)
-  hpBar = spawn({ parent: mokiRig, pos: v(0, 2.15, 0) })
-  Billboard.create(hpBar, { billboardMode: BillboardMode.BM_Y })
-  for (let i = 0; i < CFG.maxHearts; i++) {
-    const w = 1.04 / CFG.maxHearts
-    const seg = spawn({ parent: hpBar, pos: v(-0.52 + w * (i + 0.5), 0, 0), scale: v(w * 0.86, 0.13, 1) })
-    MeshRenderer.setPlane(seg)
-    hpSegs.push(seg)
-  }
   arms.push(joint(mokiBody, 0.068, 0.06, 'mokiArmR'), joint(mokiBody, -0.068, 0.06, 'mokiArmL'))
   legs.push(joint(mokiBody, 0.038, -0.045, 'mokiLegR'), joint(mokiBody, -0.038, -0.045, 'mokiLegL'))
   return true
@@ -120,22 +130,11 @@ function mokiFist(side: number): Vector3 {
   return v((side ? 1 : -1) * 0.017 * MS, -0.11 * MS, 0.03 * MS)
 }
 
-const HP_ON = mat('#E0442A', { glow: '#FF3A1A', ei: 1.4 })
-const HP_LOW = mat('#FF2A10', { glow: '#FF1A00', ei: 2.5 })
-const HP_OFF = mat('#2A221A', { a: 0.85 })
-let hpBar: Entity | null = null
-const hpSegs: Entity[] = []
-let hpShown = -1
-
-function updateHpBar() {
-  if (!hpBar) return
-  const show = G.mode === 'fight'
-  const key = show ? G.hearts * 2 + (G.invuln > 0 && Math.floor(G.now * 12) % 2 === 0 ? 1 : 0) : -2
-  if (key === hpShown) return
-  hpShown = key
-  setVisible(hpBar, show)
-  const flash = key % 2 === 1
-  hpSegs.forEach((s, i) => applyMat(s, i < G.hearts ? (flash || G.hearts <= 2 ? HP_LOW : HP_ON) : HP_OFF))
+let victoryT = -1
+/** Victory emote: a leap with both fists in the air, a spin, then fist pumps. */
+export function mokiVictory() {
+  victoryT = 0
+  sfx('moki_cheer')
 }
 
 function mokiPunch() {
@@ -145,7 +144,6 @@ function mokiPunch() {
 
 function animateMoki(dt: number) {
   if (!mokiBody) return
-  updateHpBar()
   const p = Transform.get(engine.PlayerEntity).position
   let speed = 0
   if (lastPos && dt > 0) speed = Math.hypot(p.x - lastPos.x, p.z - lastPos.z) / dt
@@ -161,6 +159,21 @@ function animateMoki(dt: number) {
   const s = Math.sin(walkPhase)
   const bob = Math.abs(Math.cos(walkPhase)) * 0.07 * moveAmt
   const punch = Math.sin(Math.min(1, punchT * 1.4) * Math.PI)
+  if (victoryT >= 0) {
+    victoryT += dt
+    if (victoryT > 5) victoryT = -1
+    else {
+      animateVictory(victoryT)
+      return
+    }
+  }
+  // footsteps: a stony thud each time a foot lands
+  if (moveAmt > 0.3 && !air && Math.sign(Math.sin(walkPhase)) !== lastStepSign) {
+    lastStepSign = Math.sign(Math.sin(walkPhase))
+    sfx('moki_step', 0.35 + moveAmt * 0.25, 0.9 + Math.random() * 0.2)
+  }
+  if (air && !wasAirSnd) sfx('moki_jump', 0.6)
+  wasAirSnd = air
   const tb = Transform.getMutable(mokiBody)
   tb.position = v(0, bob - landT * 0.1, 0)
   tb.rotation = Quaternion.fromEulerDegrees(moveAmt * 7 + punch * 8 + (air ? -4 : 0), punch * (punchSide ? -14 : 14), s * 3 * moveAmt)
@@ -302,6 +315,7 @@ export function hurtPlayer(reason: string, from?: Vector3) {
   G.hurtFlash = 0.5
   G.hitsTaken.push(G.now)
   sfx('hurt')
+  sfx('moki_hurt', 0.8, 0.9 + Math.random() * 0.2)
   const pt = Transform.get(engine.PlayerEntity)
   burst(v(pt.position.x, pt.position.y + 1, pt.position.z), 6, M.heartfruit, 4, 0.2, 4, 0.8)
   if (from && reason !== 'corruption') {
@@ -320,6 +334,8 @@ function releaseE() {
   const held = G.now - eHold
   eHold = -1
   throwCarried(held >= 0.6)
+  sfx('moki_hup', held >= 0.6 ? 0.8 : 0.5, held >= 0.6 ? 0.8 : 1.1)
+  mokiPunch()
   if (held >= 0.6) for (const h of hands) handFx(h.fx, G.form)
 }
 
@@ -332,6 +348,7 @@ function selectForm(f: Form) {
 /** Titan ground pound (jump, then click): a shockwave that rips up chunks and staggers Vorax. */
 function groundPound() {
   mokiPunch()
+  sfx('moki_hup', 0.8, 0.8)
   const p = Transform.get(engine.PlayerEntity).position
   const g = groundHeight(p.x, p.z)
   const at = v(p.x, g, p.z)
@@ -382,6 +399,7 @@ function primary() {
     }
     G.smashCd = CFG.smashCooldown
     mokiPunch()
+    sfx('moki_hup', 0.55, 0.9 + Math.random() * 0.25)
     const front = Vector3.add(p, Vector3.scale(Vector3.rotate(Vector3.Forward(), pt.rotation), 1.2))
     const hitBoss = bossSmash(p)
     const hitObj = smashAt(front, 2.4) || smashAt(p, 1.8)
